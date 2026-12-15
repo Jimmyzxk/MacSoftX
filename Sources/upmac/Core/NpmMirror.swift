@@ -18,40 +18,26 @@ public enum NpmMirror: Sendable {
     nonisolated(unsafe) private static var cached: String?
 
     /// 返回本次扫描应使用的 registry；探测失败时返回 nil（交回 npm 默认行为）
-    public static var current: String? {
-        cacheLock.lock()
-        let hit = cached
-        cacheLock.unlock()
-        if let hit { return hit == candidates[candidates.count - 1] ? nil : hit }
-
-        // 探测在锁外进行，避免并发扫描时互相阻塞
-        let probed = Self.probe()
-        cacheLock.lock()
-        cached = probed ?? candidates[candidates.count - 1]
-        cacheLock.unlock()
-        return probed
+    public static func current() async -> String? {
+        if let cached = cacheLock.withLock({ cached }) { return cached.isEmpty ? nil : cached }
+        let mirror = await probe()
+        cacheLock.withLock { cached = mirror ?? "" }
+        return mirror
     }
 
-    /// 逐个候选做一次轻量 HEAD 请求，取首个在 1.5s 内响应的
-    private static func probe() -> String? {
-        let probePath = "https://registry.npmmirror.com/-/ping"
-        var request = URLRequest(url: URL(string: probePath)!)
-        request.httpMethod = "HEAD"
-        request.timeoutInterval = 1.5
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-
-        let semaphore = DispatchSemaphore(value: 0)
-        var reachable = false
-        URLSession.shared.dataTask(with: request) { _, response, _ in
-            if let http = response as? HTTPURLResponse, (200..<400).contains(http.statusCode) {
-                reachable = true
+    private static func probe() async -> String? {
+        for candidate in candidates.prefix(1) {
+            guard let url = URL(string: candidate + "/-/ping") else { continue }
+            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 1.5)
+            request.httpMethod = "HEAD"
+            do {
+                let (_, response) = try await URLSession.shared.data(for: request)
+                if let http = response as? HTTPURLResponse, (200..<400).contains(http.statusCode) { return candidate }
+            } catch {
+                if Task.isCancelled { return nil }
+                continue
             }
-            semaphore.signal()
-        }.resume()
-        _ = semaphore.wait(timeout: .now() + 2.0)
-
-        if reachable { return candidates[0] }
-        // 探测不可用时不强行指定，退回 npm 自带源（行为与改造前一致）
+        }
         return nil
     }
 

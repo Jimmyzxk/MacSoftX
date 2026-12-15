@@ -94,31 +94,14 @@ public final class MasProvider: UpdateProvider, @unchecked Sendable {
             throw ProviderError.managerMissing("mas")
         }
 
-        // 1. 登录态探测：mas account（timeout 10s，禁用 Spotlight 自动索引）
-        var requiresLogin = false
-        do {
-            let accountResult = try await ShellRunner.run(masPath, arguments: ["account"], timeout: 10, environment: Self.masEnvironment)
-            if accountResult.exitCode != 0 ||
-                accountResult.stdout.lowercased().contains("not logged in") ||
-                accountResult.stderr.lowercased().contains("not logged in") {
-                requiresLogin = true
-            }
-        } catch {
-            requiresLogin = true
-        }
-
-        // 2. 获取过期列表：mas outdated（timeout 60s，禁用 Spotlight 自动索引）
-        let outdatedResult = try await ShellRunner.run(masPath, arguments: ["outdated"], timeout: 60, environment: Self.masEnvironment)
-        if outdatedResult.exitCode != 0 && !requiresLogin {
-            if outdatedResult.stdout.lowercased().contains("not logged in") ||
-                outdatedResult.stderr.lowercased().contains("not logged in") {
-                requiresLogin = true
-            } else {
-                throw ProviderError.parsingFailed("mas outdated exited with code \(outdatedResult.exitCode): \(outdatedResult.stderr)")
-            }
-        }
-
-        return MasOutdatedParser.parse(outdatedResult.stdout, requiresLogin: requiresLogin)
+        let result = try await ShellRunner.run(masPath, arguments: ["outdated"], timeout: 60, environment: Self.masEnvironment)
+        let output = (result.stdout + "\n" + result.stderr).lowercased()
+        let login = ["not logged in", "not signed in", "please sign in", "sign in required"].contains { output.contains($0) }
+        let items = MasOutdatedParser.parse(result.stdout, requiresLogin: login)
+        if login && items.isEmpty { throw ProviderError.loginRequired }
+        if result.exitCode == 64 { throw ProviderError.unsupportedCommand("mas outdated") }
+        guard result.exitCode == 0 || login else { throw ProviderError.commandFailed(String(output.prefix(200))) }
+        return items
     }
 
     public func update(_ item: UpdateItem) async throws -> UpdateResult {

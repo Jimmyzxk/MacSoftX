@@ -17,39 +17,24 @@ public enum GemMirror: Sendable {
     nonisolated(unsafe) private static var cached: String?
 
     /// 返回本次扫描应使用的 gem source；探测失败时返回 nil（交回 gem 默认行为）
-    public static var current: String? {
-        cacheLock.lock()
-        let hit = cached
-        cacheLock.unlock()
-        if let hit { return hit == candidates[candidates.count - 1] ? nil : hit }
-
-        let probed = Self.probe()
-        cacheLock.lock()
-        cached = probed ?? candidates[candidates.count - 1]
-        cacheLock.unlock()
-        return probed
+    public static func current() async -> String? {
+        if let cached = cacheLock.withLock({ cached }) { return cached.isEmpty ? nil : cached }
+        let mirror = await probe()
+        cacheLock.withLock { cached = mirror ?? "" }
+        return mirror
     }
 
-    /// 探测镜像根路径是否可达（部分镜像会对具体文件路径返回 403，根路径更稳定）
-    private static func probe() -> String? {
+    private static func probe() async -> String? {
         for candidate in candidates {
             guard let url = URL(string: candidate) else { continue }
-            var request = URLRequest(url: url)
+            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 1.5)
             request.httpMethod = "HEAD"
-            request.timeoutInterval = 1.5
-            request.cachePolicy = .reloadIgnoringLocalCacheData
-
-            let semaphore = DispatchSemaphore(value: 0)
-            var ok = false
-            URLSession.shared.dataTask(with: request) { _, response, _ in
-                // 403 同样代表"服务端可达"，只是拒绝了该路径，仍视为镜像在线
-                if let http = response as? HTTPURLResponse, (200..<500).contains(http.statusCode) {
-                    ok = true
-                }
-                semaphore.signal()
-            }.resume()
-            if semaphore.wait(timeout: .now() + 2.0) == .success, ok {
-                return candidate
+            do {
+                let (_, response) = try await URLSession.shared.data(for: request)
+                if let http = response as? HTTPURLResponse, (200..<500).contains(http.statusCode) { return candidate }
+            } catch {
+                if Task.isCancelled { return nil }
+                continue
             }
         }
         return nil

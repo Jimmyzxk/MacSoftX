@@ -43,6 +43,9 @@ public enum UvOutdatedParser {
                 }
             }
 
+            guard let latestVersion, latestVersion.first?.isNumber == true,
+                  currentVersion.first?.isNumber == true,
+                  SparkleVersionComparator.compare(latestVersion, currentVersion) == .orderedDescending else { continue }
             items.append(UpdateItem(
                 providerId: "uv",
                 name: name,
@@ -112,36 +115,20 @@ public final class UvProvider: UpdateProvider, @unchecked Sendable {
             throw ProviderError.managerMissing("uv")
         }
 
-        // 优先使用 uv tool list --outdated（仅返回待更新项，避免 browser-use 误报）
-        do {
-            let outdatedResult = try await ShellRunner.run(uvPath, arguments: ["tool", "list", "--outdated"], timeout: 60)
-            if outdatedResult.exitCode == 0 {
-                let trimmed = outdatedResult.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
-                if trimmed.isEmpty {
-                    return []
-                }
-                return UvOutdatedParser.parse(outdatedResult.stdout)
-            }
-            // 非 0 视为不支持，落入回退
-        } catch let error as ProviderError {
-            // timedOut / managerMissing 直接抛出，其余回退
-            if case .timedOut = error { throw error }
-            if case .managerMissing = error { throw error }
-        } catch {
-            // 其它错误回退
+        let query = try await ShellRunner.run(uvPath, arguments: ["tool", "list", "--outdated"], timeout: 60)
+        if query.exitCode == 0 { return UvOutdatedParser.parse(query.stdout) }
+        let diagnostic = (query.stderr + "\n" + query.stdout).lowercased()
+        let unsupported = ["unexpected argument", "unknown option", "unrecognized option", "no such option", "unknown argument", "unrecognized arguments"]
+        guard diagnostic.contains("--outdated"), unsupported.contains(where: diagnostic.contains) else {
+            throw ProviderError.commandFailed(String(diagnostic.prefix(200)))
         }
-
-        // 回退：全量 list（老版本 uv 不支持 --outdated）
         let result = try await ShellRunner.run(uvPath, arguments: ["tool", "list"], timeout: 60)
-        guard result.exitCode == 0 else {
-            if let items = Optional(UvOutdatedParser.parse(result.stdout)), !items.isEmpty {
-                return items
-            }
-            let err = result.stderr.isEmpty ? result.stdout : result.stderr
-            throw ProviderError.parsingFailed("uv tool list 失败 (exit \(result.exitCode)): \(err.prefix(200))")
+        guard result.exitCode == 0 else { throw ProviderError.commandFailed(String(result.stderr.prefix(200))) }
+        let items = UvOutdatedParser.parse(result.stdout)
+        if items.isEmpty && !result.stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            throw ProviderError.unsupportedCommand("uv tool list --outdated")
         }
-
-        return UvOutdatedParser.parse(result.stdout)
+        return items
     }
 
     public func update(_ item: UpdateItem) async throws -> UpdateResult {

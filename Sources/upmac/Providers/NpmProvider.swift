@@ -33,17 +33,21 @@ public enum NpmOutdatedParser {
             return []
         }
 
-        let dict: [String: NpmPackageOutdatedInfo]
+        let packages: [String: NpmPackageOutdatedInfo]
         do {
-            dict = try JSONDecoder().decode([String: NpmPackageOutdatedInfo].self, from: data)
+            packages = try JSONDecoder().decode([String: NpmPackageOutdatedInfo].self, from: data)
         } catch {
-            throw ProviderError.parsingFailed("Failed to decode npm outdated JSON: \(error.localizedDescription)")
+            throw ProviderError.parsingFailed(error.localizedDescription)
         }
-
         var items: [UpdateItem] = []
-        for (name, info) in dict {
-            let current = info.current ?? "?"
-            let latest = info.latest ?? info.wanted
+        for (name, package) in packages {
+            let current = package.current ?? "?"
+            guard let latest = (package.latest ?? package.wanted)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  latest.first?.isNumber == true else {
+                if name == "error" { throw ProviderError.commandFailed(String(trimmed.prefix(200))) }
+                throw ProviderError.parsingFailed("npm: missing target version for " + name)
+            }
+            if latest == current { continue }
             items.append(UpdateItem(
                 providerId: "npm",
                 name: name,
@@ -122,7 +126,7 @@ public final class NpmProvider: UpdateProvider, @unchecked Sendable {
         // 整轮 npm outdated 会累积到 90s 以上。此处仅为本次只读扫描临时指定镜像，
         // 不修改用户的 ~/.npmrc（那是用户的自主选择），也不影响 update() 的实际安装源。
         var args = ["outdated", "-g", "--json"]
-        if let mirror = NpmMirror.current {
+        if let mirror = await NpmMirror.current() {
             args += ["--registry", mirror]
         }
 
@@ -130,12 +134,8 @@ public final class NpmProvider: UpdateProvider, @unchecked Sendable {
 
         // npm outdated 规范：有过期包时退出码为 1，无过期包时为 0
         if result.exitCode == 0 || result.exitCode == 1 {
-            return try NpmOutdatedParser.parse(result.stdout)
-        }
-
-        // 若退出码异常但 stdout 仍含有效 JSON，尝试容错解析
-        if let items = try? NpmOutdatedParser.parse(result.stdout), !items.isEmpty {
-            return items
+            let items = try NpmOutdatedParser.parse(result.stdout)
+            if result.exitCode == 0 || !items.isEmpty { return items }
         }
 
         let err = result.stderr.isEmpty ? result.stdout : result.stderr

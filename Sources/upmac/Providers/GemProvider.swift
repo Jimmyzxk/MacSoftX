@@ -272,7 +272,7 @@ public final class GemProvider: UpdateProvider, @unchecked Sendable {
         // 镜像加速：gem outdated 会逐个包请求 rubygems.org，国内直连常达 90s+。
         // 与 npm 同理，仅为本次只读扫描临时指定镜像，不改用户的 gem sources 配置。
         var args = ["outdated"]
-        if let mirror = GemMirror.current {
+        if let mirror = await GemMirror.current() {
             args = ["outdated", "--source", mirror]
         }
         let result = try await ShellRunner.run(gemPath, arguments: args, timeout: 90)

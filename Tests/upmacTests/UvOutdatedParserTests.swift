@@ -17,20 +17,7 @@ final class UvOutdatedParserTests: XCTestCase {
         """
 
         let items = UvOutdatedParser.parse(text)
-        XCTAssertEqual(items.count, 3)
-
-        // 默认按名称升序：black, mypy, ruff
-        XCTAssertEqual(items[0].name, "black")
-        XCTAssertEqual(items[0].providerId, "uv")
-        XCTAssertEqual(items[0].currentVersion, "24.4.2")
-        XCTAssertNil(items[0].latestVersion)
-        XCTAssertEqual(items[0].kind, .cli)
-
-        XCTAssertEqual(items[1].name, "mypy")
-        XCTAssertEqual(items[1].currentVersion, "1.10.0")
-
-        XCTAssertEqual(items[2].name, "ruff")
-        XCTAssertEqual(items[2].currentVersion, "0.4.8")
+        XCTAssertTrue(items.isEmpty, "普通清单没有新版依据")
     }
 
     // 2. 带 latest 版本标注输出 (fixture 2)

@@ -43,7 +43,7 @@ final class AppScanServiceTests: XCTestCase {
         let loaded = AppScanService.loadExtraScanDirs(from: stateFile.path)
         XCTAssertEqual(loaded.count, 2)
         XCTAssertEqual(loaded[0], "/Custom/Applications")
-        XCTAssertTrue(loaded[1].hasPrefix("/Users/"))
+        XCTAssertTrue(loaded[1].hasPrefix(NSHomeDirectory() + "/"))
         XCTAssertFalse(loaded[1].contains("~"))
     }
 
@@ -119,7 +119,7 @@ final class AppScanServiceTests: XCTestCase {
         // 仅保留合法的绝对路径与展开后的波浪号路径
         XCTAssertEqual(loaded.count, 2)
         XCTAssertEqual(loaded[0], "/Valid/CustomAppDir")
-        XCTAssertTrue(loaded[1].hasPrefix("/Users/"))
+        XCTAssertTrue(loaded[1].hasPrefix(NSHomeDirectory() + "/"))
         XCTAssertTrue(loaded[1].hasSuffix("/Valid/UserApps"))
 
         // 细化 helper 测试

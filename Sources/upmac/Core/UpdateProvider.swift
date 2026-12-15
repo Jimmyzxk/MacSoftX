@@ -84,6 +84,8 @@ public enum ProviderError: Error, Sendable, Equatable, LocalizedError {
     case sudoRequired
     case loginRequired
     case timedOut
+    case unsupportedCommand(String)
+    case commandFailed(String)
     case parsingFailed(String)
 
     /// 面向用户的中文文案（docs/08 §6.6 状态诚实性：不向用户抛技术黑话）
@@ -97,6 +99,10 @@ public enum ProviderError: Error, Sendable, Equatable, LocalizedError {
             return "此更新需要登录凭据，请先在对应工具中完成登录"
         case .timedOut:
             return "获取更新信息超时，请检查网络后重试"
+        case .unsupportedCommand:
+            return "当前工具版本不支持此命令，请升级后重试"
+        case .commandFailed:
+            return "工具执行失败，请检查网络和工具配置后重试"
         case .parsingFailed:
             return "解析返回结果失败，对应工具的输出格式可能已变化"
         }
@@ -113,6 +119,8 @@ public enum ProviderError: Error, Sendable, Equatable, LocalizedError {
             return "Login credentials required"
         case .timedOut:
             return "Operation timed out"
+        case .unsupportedCommand(let command): return "Unsupported command: " + command
+        case .commandFailed(let output): return "Command failed: " + output
         case .parsingFailed(let message):
             return "Parsing failed: \(message)"
         }
