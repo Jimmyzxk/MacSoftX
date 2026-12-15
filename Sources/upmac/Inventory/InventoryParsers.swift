@@ -232,10 +232,10 @@ public enum MasListParser {
 
 public enum NpmListParser {
     public static func parse(_ jsonString: String) throws -> [InventoryItem] {
-        let trimmed = jsonString.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return [] }
+        let payload = NpmOutdatedParser.extractJSONPayload(jsonString)
+        guard !payload.isEmpty else { return [] }
 
-        guard let data = trimmed.data(using: .utf8) else {
+        guard let data = payload.data(using: .utf8) else {
             throw ProviderError.parsingFailed("Invalid UTF-8 in npm list")
         }
 

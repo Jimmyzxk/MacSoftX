@@ -85,10 +85,15 @@ public struct ScanRowView: View {
                     }
                     .fixedSize()
 
-                    DSVersionTransition(current: item.currentVersion, latest: item.latestVersion ?? "?")
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1.5)
-                        .background(DesignSystem.Colors.field, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    DSVersionTransition(
+                        current: item.currentVersion,
+                        latest: item.latestVersion ?? "?",
+                        compressIfNeeded: true
+                    )
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1.5)
+                    .background(DesignSystem.Colors.field, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    .help("\(item.currentVersion) → \(item.latestVersion ?? "?")")
 
                     if let bump = VersionBump.between(item.currentVersion, item.latestVersion), bump != .patch {
                         Text(bump.label)
@@ -98,28 +103,30 @@ public struct ScanRowView: View {
                     }
                 }
             }
-            .layoutPriority(1)
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
 
-            Spacer(minLength: 8)
+            HStack(spacing: 6) {
+                actionArea
 
-            actionArea
-
-            Button {
-                onDetail?()
-            } label: {
-                Image(systemName: "info.circle")
-                    .font(.system(size: 14))
-                    .foregroundStyle(isSelected ? DesignSystem.Colors.accent : DesignSystem.Colors.textTertiary)
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
+                Button {
+                    onDetail?()
+                } label: {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 14))
+                        .foregroundStyle(isSelected ? DesignSystem.Colors.accent : DesignSystem.Colors.textTertiary)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("在右侧查看详情")
+                .accessibilityLabel("查看 \(item.name) 详情")
             }
-            .buttonStyle(.plain)
-            .help("在右侧查看详情")
-            .accessibilityLabel("查看 \(item.name) 详情")
+            .layoutPriority(1)
         }
         .padding(.horizontal, DesignSystem.RowMetrics.horizontalPadding)
         .frame(minHeight: DesignSystem.RowMetrics.rowHeight)
         .background(rowBackground)
+        .clipped()
         .overlay(alignment: .bottom) {
             if case .updating = status {
                 IndeterminateBar()

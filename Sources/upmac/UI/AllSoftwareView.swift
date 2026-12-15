@@ -180,37 +180,69 @@ public struct AllSoftwareView: View {
     // MARK: - 概览卡
 
     private var overviewCard: some View {
-        HStack(alignment: .center, spacing: 0) {
-            metric(value: inventoryService.items.count, label: "已安装", tint: DesignSystem.Colors.textPrimary)
-            metricDivider
-            metric(value: inventoryService.appCount, label: "应用", tint: EcosystemTheme.apps)
-            metricDivider
-            metric(value: inventoryService.cliCount, label: "命令行", tint: EcosystemTheme.homebrew)
-            metricDivider
-            metric(value: inventoryService.orphanCount, label: "手动安装", tint: DesignSystem.Colors.warning)
+        ViewThatFits(in: .horizontal) {
+            // 宽屏横排概览卡
+            HStack(alignment: .center, spacing: 0) {
+                metric(value: inventoryService.items.count, label: "已安装", tint: DesignSystem.Colors.textPrimary)
+                metricDivider(padding: 18)
+                metric(value: inventoryService.appCount, label: "应用", tint: EcosystemTheme.apps)
+                metricDivider(padding: 18)
+                metric(value: inventoryService.cliCount, label: "命令行", tint: EcosystemTheme.homebrew)
+                metricDivider(padding: 18)
+                metric(value: inventoryService.orphanCount, label: "手动安装", tint: DesignSystem.Colors.warning)
 
-            Spacer(minLength: 24)
+                Spacer(minLength: 16)
 
-            VStack(alignment: .trailing, spacing: 8) {
-                DSSourceDistributionBar(segments: sourceStats.map { (sourceId: $0.sourceId, count: $0.count) }, height: 8)
-                    .frame(width: 240)
-                HStack(spacing: 6) {
-                    if inventoryService.isLoading {
-                        ProgressView().controlSize(.mini)
-                        Text("正在刷新清单…")
-                    } else if let date = inventoryService.lastScanDate {
-                        Text("覆盖 \(sourceStats.count) 个来源 · 更新于 \(date.formatted(date: .omitted, time: .shortened))")
-                    } else {
-                        Text("覆盖 \(sourceStats.count) 个来源")
-                    }
+                VStack(alignment: .trailing, spacing: 8) {
+                    DSSourceDistributionBar(segments: sourceStats.map { (sourceId: $0.sourceId, count: $0.count) }, height: 8)
+                        .frame(width: 220)
+                    overviewMetaLabel
                 }
-                .font(DesignSystem.Typography.meta)
-                .foregroundStyle(DesignSystem.Colors.textTertiary)
+            }
+            .padding(.horizontal, 22)
+            .padding(.vertical, 18)
+
+            // 窄空间两行布局（打开右侧 Inspector 时自动切换，绝不溢出）
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .center, spacing: 0) {
+                    metric(value: inventoryService.items.count, label: "已安装", tint: DesignSystem.Colors.textPrimary)
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                    metricDivider(padding: 10)
+                    metric(value: inventoryService.appCount, label: "应用", tint: EcosystemTheme.apps)
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                    metricDivider(padding: 10)
+                    metric(value: inventoryService.cliCount, label: "命令行", tint: EcosystemTheme.homebrew)
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                    metricDivider(padding: 10)
+                    metric(value: inventoryService.orphanCount, label: "手动安装", tint: DesignSystem.Colors.warning)
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    DSSourceDistributionBar(segments: sourceStats.map { (sourceId: $0.sourceId, count: $0.count) }, height: 7)
+                    overviewMetaLabel
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 16)
+        }
+        .dsCard()
+    }
+
+    private var overviewMetaLabel: some View {
+        HStack(spacing: 6) {
+            if inventoryService.isLoading {
+                ProgressView().controlSize(.mini)
+                Text("正在刷新清单…")
+            } else if let date = inventoryService.lastScanDate {
+                Text("覆盖 \(sourceStats.count) 个来源 · 更新于 \(date.formatted(date: .omitted, time: .shortened))")
+            } else {
+                Text("覆盖 \(sourceStats.count) 个来源")
             }
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 18)
-        .dsCard()
+        .font(DesignSystem.Typography.meta)
+        .foregroundStyle(DesignSystem.Colors.textTertiary)
+        .lineLimit(1)
     }
 
     private func metric(value: Int, label: String, tint: Color) -> some View {
@@ -223,15 +255,16 @@ public struct AllSoftwareView: View {
             Text(label)
                 .font(DesignSystem.Typography.meta)
                 .foregroundStyle(DesignSystem.Colors.textSecondary)
+                .lineLimit(1)
         }
-        .frame(minWidth: 64, alignment: .leading)
+        .frame(minWidth: 52, alignment: .leading)
     }
 
-    private var metricDivider: some View {
+    private func metricDivider(padding: CGFloat) -> some View {
         Rectangle()
             .fill(DesignSystem.Colors.hairline)
             .frame(width: 0.5, height: 32)
-            .padding(.horizontal, 18)
+            .padding(.horizontal, padding)
     }
 
     // MARK: - 来源筛选胶囊
@@ -260,6 +293,7 @@ public struct AllSoftwareView: View {
                 .padding(.vertical, 1)
                 .padding(.trailing, 20)
             }
+            .frame(minWidth: 0, maxWidth: .infinity)
             .mask(
                 HStack(spacing: 0) {
                     Rectangle()

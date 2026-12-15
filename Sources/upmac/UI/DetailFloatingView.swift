@@ -26,6 +26,7 @@ public struct DetailFloatingView: View {
             }
         }
         .frame(minWidth: 340, idealWidth: 360, maxWidth: 440, minHeight: 480, idealHeight: 560)
+        .clipped()
         .onAppear(perform: recenter)
         .onChange(of: appState.pendingDetail) { _, _ in recenter() }
     }

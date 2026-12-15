@@ -283,25 +283,30 @@ public struct DSVersionTransition: View {
     let latest: String?
     let font: Font
     let latestFont: Font
+    let compressIfNeeded: Bool
 
     public init(
         current: String,
         latest: String?,
         font: Font = DesignSystem.Typography.version,
-        latestFont: Font = DesignSystem.Typography.versionMedium
+        latestFont: Font = DesignSystem.Typography.versionMedium,
+        compressIfNeeded: Bool = false
     ) {
         self.current = current
         self.latest = latest
         self.font = font
         self.latestFont = latestFont
+        self.compressIfNeeded = compressIfNeeded
     }
 
     public var body: some View {
-        HStack(spacing: 4) {
+        let row = HStack(spacing: 4) {
             Text(current)
                 .font(font)
                 .foregroundStyle(DesignSystem.Colors.textSecondary)
                 .lineLimit(1)
+                .truncationMode(.middle)
+                .minimumScaleFactor(compressIfNeeded ? 0.8 : 1.0)
 
             if let latest {
                 Image(systemName: "arrow.right")
@@ -312,9 +317,18 @@ public struct DSVersionTransition: View {
                     .font(latestFont)
                     .foregroundStyle(DesignSystem.Colors.accent)
                     .lineLimit(1)
+                    .truncationMode(.middle)
+                    .minimumScaleFactor(compressIfNeeded ? 0.8 : 1.0)
             }
         }
-        .fixedSize(horizontal: true, vertical: false)
+        if compressIfNeeded {
+            ViewThatFits(in: .horizontal) {
+                row.fixedSize(horizontal: true, vertical: false)
+                row
+            }
+        } else {
+            row.fixedSize(horizontal: true, vertical: false)
+        }
     }
 }
 
@@ -482,7 +496,7 @@ struct DSSearchField: View {
             }
         }
         .padding(.horizontal, 9)
-        .frame(width: width, height: 28)
+        .frame(minWidth: 110, idealWidth: width, maxWidth: width, minHeight: 28, maxHeight: 28)
         .background(DesignSystem.Colors.field, in: RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.control, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.control, style: .continuous)
@@ -908,5 +922,62 @@ public enum EcosystemTheme {
             return clean.lowercased()
         }
         return ">"
+    }
+}
+
+/// 自动换行流式布局（用于徽章、来源图例等窄空间防溢出）
+struct DSWrapLayout: Layout {
+    var spacing: CGFloat = 6
+    var lineSpacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var rows: [(width: CGFloat, height: CGFloat)] = []
+        var rowWidth: CGFloat = 0
+        var rowHeight: CGFloat = 0
+
+        for view in subviews {
+            let size = view.sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
+            let clampedWidth = min(size.width, maxWidth)
+            let addWidth = rowWidth == 0 ? clampedWidth : spacing + clampedWidth
+            if rowWidth > 0 && rowWidth + addWidth > maxWidth + 0.5 {
+                rows.append((rowWidth, rowHeight))
+                rowWidth = clampedWidth
+                rowHeight = size.height
+            } else {
+                rowWidth += addWidth
+                rowHeight = max(rowHeight, size.height)
+            }
+        }
+        if rowWidth > 0 || rowHeight > 0 {
+            rows.append((rowWidth, rowHeight))
+        }
+
+        let totalWidth = (proposal.width?.isFinite == true) ? (proposal.width ?? 0) : (rows.map(\.width).max() ?? 0)
+        let totalHeight = rows.reduce(0) { $0 + $1.height } + CGFloat(max(0, rows.count - 1)) * lineSpacing
+        return CGSize(width: totalWidth, height: totalHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        var y = bounds.minY
+        var rowHeight: CGFloat = 0
+
+        for view in subviews {
+            let size = view.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+            let clampedWidth = min(size.width, bounds.width)
+            if x > bounds.minX && x + clampedWidth > bounds.maxX + 0.5 {
+                x = bounds.minX
+                y += rowHeight + lineSpacing
+                rowHeight = 0
+            }
+            view.place(
+                at: CGPoint(x: x, y: y),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: clampedWidth, height: size.height)
+            )
+            x += clampedWidth + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
     }
 }

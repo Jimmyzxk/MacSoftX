@@ -46,6 +46,7 @@ public struct SoftwareInspectorView: View {
             }
         }
         .background(InspectorBackground())
+        .clipped()
         .overlay(alignment: .leading) {
             Rectangle().fill(DesignSystem.Colors.hairline).frame(width: 0.5)
         }
@@ -124,36 +125,66 @@ public struct SoftwareInspectorView: View {
     }
 
     private func versionCard(_ item: UpdateItem) -> some View {
-        HStack(alignment: .center, spacing: 0) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("当前")
-                    .font(DesignSystem.Typography.meta)
-                    .foregroundStyle(DesignSystem.Colors.textTertiary)
-                Text(item.currentVersion)
-                    .font(.system(size: 15, weight: .medium, design: .monospaced))
-                    .foregroundStyle(DesignSystem.Colors.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 8) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("当前")
+                        .font(DesignSystem.Typography.meta)
+                        .foregroundStyle(DesignSystem.Colors.textTertiary)
+                    Text(item.currentVersion)
+                        .font(.system(size: 15, weight: .medium, design: .monospaced))
+                        .foregroundStyle(DesignSystem.Colors.textPrimary)
+                        .fixedSize()
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "arrow.right")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 28, height: 28)
+                    .background(Circle().fill(Color.accentColor.opacity(0.12)))
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text("最新可用")
+                        .font(DesignSystem.Typography.meta)
+                        .foregroundStyle(DesignSystem.Colors.textTertiary)
+                    Text(item.latestVersion ?? "未知")
+                        .font(.system(size: 15, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(item.latestVersion == nil ? DesignSystem.Colors.textTertiary : Color.accentColor)
+                        .fixedSize()
+                }
             }
-            Spacer(minLength: 8)
-            Image(systemName: "arrow.right")
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 28, height: 28)
-                .background(Circle().fill(Color.accentColor.opacity(0.12)))
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 4) {
-                Text("最新可用")
-                    .font(DesignSystem.Typography.meta)
-                    .foregroundStyle(DesignSystem.Colors.textTertiary)
-                Text(item.latestVersion ?? "未知")
-                    .font(.system(size: 15, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(item.latestVersion == nil ? DesignSystem.Colors.textTertiary : Color.accentColor)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+            .padding(14)
+
+            // 超长版本号改用两行栈式展示，避免横向裁切或挤压箭头
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("当前")
+                        .font(DesignSystem.Typography.meta)
+                        .foregroundStyle(DesignSystem.Colors.textTertiary)
+                    Spacer(minLength: 8)
+                    Text(item.currentVersion)
+                        .font(.system(size: 13, weight: .medium, design: .monospaced))
+                        .foregroundStyle(DesignSystem.Colors.textPrimary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(item.currentVersion)
+                }
+                DSHairline()
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("最新可用")
+                        .font(DesignSystem.Typography.meta)
+                        .foregroundStyle(DesignSystem.Colors.textTertiary)
+                    Spacer(minLength: 8)
+                    Text(item.latestVersion ?? "未知")
+                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(item.latestVersion == nil ? DesignSystem.Colors.textTertiary : Color.accentColor)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(item.latestVersion ?? "未知")
+                }
             }
+            .padding(14)
         }
-        .padding(14)
         .dsCard(cornerRadius: 12)
     }
 
@@ -403,10 +434,11 @@ public struct SoftwareInspectorView: View {
                 Text(name)
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(DesignSystem.Colors.textPrimary)
-                    .lineLimit(2)
+                    .lineLimit(3)
                     .minimumScaleFactor(0.75)
+                    .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
-                HStack(spacing: 6) {
+                DSWrapLayout(spacing: 6, lineSpacing: 6) {
                     DSBadge(neutral: sourceName, dotColor: EcosystemTheme.color(for: sourceId))
                     ForEach(badges) { badge in
                         DSBadge(badge.text, color: badge.color)
@@ -442,17 +474,21 @@ public struct SoftwareInspectorView: View {
         VStack(spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                 if index > 0 { DSHairline(leadingInset: 12) }
-                HStack(alignment: .firstTextBaseline) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(row.label)
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textSecondary)
-                    Spacer(minLength: 12)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 8)
                     Text(row.value)
                         .font(row.monospaced ? DesignSystem.Typography.versionMedium : DesignSystem.Typography.meta.weight(.medium))
                         .foregroundStyle(DesignSystem.Colors.textPrimary)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
                         .textSelection(.enabled)
+                        .help(row.value)
                 }
                 .padding(.horizontal, 12)
                 .frame(height: 34)
@@ -464,16 +500,18 @@ public struct SoftwareInspectorView: View {
     private func commandCard(_ command: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             sectionLabel("等效命令", trailing: "只读 · 仅供参考")
-            HStack(spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
                 Text("$")
                     .font(DesignSystem.Typography.versionMedium)
                     .foregroundStyle(DesignSystem.Colors.textTertiary)
                 Text(command)
                     .font(DesignSystem.Typography.version)
                     .foregroundStyle(DesignSystem.Colors.textPrimary)
-                    .lineLimit(2)
+                    .lineLimit(3)
+                    .truncationMode(.middle)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
-                Spacer(minLength: 4)
                 copyButton(copied: copiedCommand) {
                     copy(command)
                     flash($copiedCommand)
@@ -497,8 +535,9 @@ public struct SoftwareInspectorView: View {
                     .foregroundStyle(DesignSystem.Colors.textPrimary)
                     .lineLimit(3)
                     .truncationMode(.middle)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
-                Spacer(minLength: 4)
                 copyButton(copied: copiedPath) {
                     copy(path)
                     flash($copiedPath)
@@ -516,7 +555,7 @@ public struct SoftwareInspectorView: View {
                 Button {
                     NSWorkspace.shared.selectFile(path, inFileViewerRootedAtPath: "")
                 } label: {
-                    Label("在 Finder 中显示", systemImage: "folder").frame(maxWidth: .infinity)
+                    Label("在 Finder 显示", systemImage: "folder").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(InspectorSecondaryButtonStyle())
             }
@@ -640,6 +679,10 @@ struct InspectorPrimaryButtonStyle: ButtonStyle {
             configuration.label
                 .font(DesignSystem.Typography.bodyBold)
                 .foregroundStyle(.white)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .minimumScaleFactor(0.82)
+                .padding(.horizontal, 12)
                 .frame(height: 34)
                 .frame(maxWidth: .infinity)
                 .background(
@@ -667,6 +710,8 @@ struct InspectorSecondaryButtonStyle: ButtonStyle {
                 .font(DesignSystem.Typography.meta.weight(.semibold))
                 .foregroundStyle(DesignSystem.Colors.textPrimary)
                 .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .padding(.horizontal, 8)
                 .frame(height: 30)
                 .frame(maxWidth: .infinity)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignSystem.Colors.card))

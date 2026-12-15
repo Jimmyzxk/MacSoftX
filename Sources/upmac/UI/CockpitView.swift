@@ -140,21 +140,26 @@ public struct CockpitView: View {
     }
 
     public var body: some View {
-        HStack(spacing: 0) {
-            sidebarPane
+        GeometryReader { proxy in
+            let compactSidebar = isInspectorVisible && proxy.size.width < 1160
+            HStack(spacing: 0) {
+                sidebarPane(width: compactSidebar ? 196 : DesignSystem.Spacing.sidebarWidth)
 
-            contentPane
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                contentPane
+                    .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
 
-            if let payload = appState.pendingDetail {
-                SoftwareInspectorView(
-                    appState: appState,
-                    inventoryService: inventoryService,
-                    payload: payload,
-                    onClose: closeInspector
-                )
-                .frame(width: DesignSystem.Spacing.inspectorWidth)
-                .transition(.move(edge: .trailing).combined(with: .opacity))
+                if let payload = appState.pendingDetail {
+                    SoftwareInspectorView(
+                        appState: appState,
+                        inventoryService: inventoryService,
+                        payload: payload,
+                        onClose: closeInspector
+                    )
+                    .frame(width: DesignSystem.Spacing.inspectorWidth)
+                    .clipped()
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
             }
         }
         .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.88), value: isInspectorVisible)
@@ -196,7 +201,7 @@ public struct CockpitView: View {
 
     // MARK: - 侧栏
 
-    private var sidebarPane: some View {
+    private func sidebarPane(width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             // 交通灯区（标题栏已隐藏，此处保留拖拽热区）
             Color.clear
@@ -278,8 +283,9 @@ public struct CockpitView: View {
 
             sidebarFooter
         }
-        .frame(width: DesignSystem.Spacing.sidebarWidth)
+        .frame(width: width)
         .frame(maxHeight: .infinity)
+        .clipped()
         .background(SidebarBackground())
         .overlay(alignment: .trailing) {
             Rectangle().fill(DesignSystem.Colors.hairline).frame(width: 0.5)
@@ -400,18 +406,26 @@ public struct CockpitView: View {
                     .font(DesignSystem.Typography.largeTitle)
                     .foregroundStyle(DesignSystem.Colors.textPrimary)
                     .lineLimit(1)
+                    .truncationMode(.tail)
                 Text(pageSubtitle)
                     .font(DesignSystem.Typography.meta)
                     .foregroundStyle(DesignSystem.Colors.textSecondary)
                     .monospacedDigit()
                     .lineLimit(1)
+                    .truncationMode(.tail)
             }
+            .frame(minWidth: 0, alignment: .leading)
 
-            Spacer(minLength: 16)
+            Spacer(minLength: 8)
 
             if selectedTab == .scan || selectedTab == .allSoftware {
-                DSSearchField(placeholder: "搜索名称、来源或路径", text: $searchText, width: 220, focus: $isSearchFocused)
-                    .help("搜索 (⌘F)")
+                DSSearchField(
+                    placeholder: "搜索名称、来源或路径",
+                    text: $searchText,
+                    width: isInspectorVisible ? 160 : 220,
+                    focus: $isSearchFocused
+                )
+                .help("搜索 (⌘F)")
 
                 Menu {
                     Picker("类别", selection: $categoryFilter) {
@@ -537,9 +551,10 @@ public struct CockpitView: View {
 
             Spacer(minLength: 8)
 
-            if selectedTab == .scan || selectedTab == .allSoftware {
+            if (selectedTab == .scan || selectedTab == .allSoftware) && !isInspectorVisible {
                 Text("↑↓ 选择 · ⌘F 搜索 · ⌘R 扫描")
                     .foregroundStyle(DesignSystem.Colors.textTertiary)
+                    .lineLimit(1)
             }
         }
         .font(DesignSystem.Typography.meta)

@@ -39,6 +39,29 @@ final class ProviderCommandTests: XCTestCase {
         XCTAssertNotNil(report.providers.first?.error)
         XCTAssertThrowsError(try NpmOutdatedParser.parse(#"{"pkg":{}}"#))
         XCTAssertEqual(try NpmOutdatedParser.parse(#"{"error":{"current":"1","latest":"2"}}"#).count, 1)
+
+        // 仅含镜像降级误报时（exit 1）应平滑返回空列表而非误报「解析/命令失败」
+        let downgradePath = try executable("""
+        echo '{"pi-web-ui":{"current":"0.122.0","wanted":"0.120.0","latest":"0.120.0"}}'
+        exit 1
+        """)
+        let downgradeReport = await ScanMode.execute(providers: [NpmProvider { downgradePath }])
+        XCTAssertEqual(downgradeReport.totalCount, 0)
+        XCTAssertNil(downgradeReport.providers.first?.error)
+
+        // 镜像请求报错时自动回退默认源
+        let fallbackPath = try executable("""
+        for a in "$@"; do
+          if [ "$a" = "--registry" ]; then
+            echo '{"error":{"code":"E502"}}'
+            exit 1
+          fi
+        done
+        echo '{"typescript":{"current":"5.6.0","latest":"5.7.0"}}'
+        exit 1
+        """)
+        let fallbackItems = try await NpmProvider { fallbackPath }.fetchOutdated()
+        XCTAssertEqual(fallbackItems.map(\.name), ["typescript"])
     }
 
     func testUvFallbackNeedsExplicitUnsupportedArgument() async throws {

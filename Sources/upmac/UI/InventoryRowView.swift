@@ -71,21 +71,24 @@ public struct InventoryRowView: View {
                     }
                 }
             }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
 
-            Spacer(minLength: 12)
+            Spacer(minLength: 8)
 
             if let latest = caskLatestVersion {
-                DSVersionTransition(current: item.version, latest: latest)
+                DSVersionTransition(current: item.version, latest: latest, compressIfNeeded: true)
+                    .frame(maxWidth: 168, alignment: .trailing)
             } else {
                 Text(item.version)
                     .font(DesignSystem.Typography.version)
                     .foregroundStyle(DesignSystem.Colors.textSecondary)
                     .lineLimit(1)
-                    .fixedSize()
+                    .truncationMode(.middle)
+                    .frame(maxWidth: 120, alignment: .trailing)
             }
 
             statusBadge
-                .frame(width: 92, alignment: .trailing)
+                .fixedSize()
 
             Button {
                 onDetail?()
@@ -107,6 +110,7 @@ public struct InventoryRowView: View {
                       ? DesignSystem.Colors.rowSelectedBackground
                       : (isHovered ? DesignSystem.Colors.rowHoverBackground : Color.clear))
         )
+        .clipped()
         .contentShape(Rectangle())
         .onTapGesture { onSelect?() }
         .onHover { isHovered = $0 }

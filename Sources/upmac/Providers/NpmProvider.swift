@@ -15,51 +15,122 @@ public enum NpmOutdatedParser {
         }
     }
 
-    /// 解析 npm outdated -g --json 输出
-    /// - Parameter jsonString: 命令 stdout JSON 字符串
-    /// - Returns: UpdateItem 数组
-    public static func parse(_ jsonString: String) throws -> [UpdateItem] {
-        let trimmed = jsonString.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            return []
+    public struct ParseOutcome: Sendable {
+        public let items: [UpdateItem]
+        public let hadPackageEntries: Bool
+    }
+
+    /// 提取命令输出中的 JSON 主体（容忍前后混入的 `npm warn` / `npm notice` 文本）
+    static func extractJSONPayload(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        if (trimmed.hasPrefix("{") && trimmed.hasSuffix("}")) ||
+           (trimmed.hasPrefix("[") && trimmed.hasSuffix("]")) {
+            return trimmed
+        }
+        if let start = trimmed.firstIndex(of: "{"),
+           let end = trimmed.lastIndex(of: "}"),
+           start <= end {
+            return String(trimmed[start...end])
+        }
+        if let start = trimmed.firstIndex(of: "["),
+           let end = trimmed.lastIndex(of: "]"),
+           start <= end {
+            return String(trimmed[start...end])
+        }
+        return trimmed
+    }
+
+    private static func dictsFromEntry(_ rawValue: Any) -> [[String: Any]]? {
+        if let dict = rawValue as? [String: Any] {
+            return [dict]
+        }
+        if let arr = rawValue as? [[String: Any]] {
+            return arr
+        }
+        return nil
+    }
+
+    /// 解析 npm outdated -g --json 输出（同时返回是否包含有效包条目，供跳过镜像降级误报后判断）
+    static func parseDetailed(_ jsonString: String) throws -> ParseOutcome {
+        let payload = extractJSONPayload(jsonString)
+        guard !payload.isEmpty else {
+            return ParseOutcome(items: [], hadPackageEntries: false)
         }
 
-        guard let data = trimmed.data(using: .utf8) else {
+        guard let data = payload.data(using: .utf8) else {
             throw ProviderError.parsingFailed("Invalid UTF-8 data in npm outdated JSON")
         }
 
         // npm 当没有过期包时输出空对象 "{}" 或空数组 "[]"
-        if trimmed == "{}" || trimmed == "[]" {
-            return []
+        if payload == "{}" || payload == "[]" {
+            return ParseOutcome(items: [], hadPackageEntries: false)
         }
 
-        let packages: [String: NpmPackageOutdatedInfo]
+        let rawRoot: Any
         do {
-            packages = try JSONDecoder().decode([String: NpmPackageOutdatedInfo].self, from: data)
+            rawRoot = try JSONSerialization.jsonObject(with: data, options: [])
         } catch {
             throw ProviderError.parsingFailed(error.localizedDescription)
         }
+
+        guard let packages = rawRoot as? [String: Any] else {
+            throw ProviderError.parsingFailed("Unexpected JSON root in npm outdated output")
+        }
+
         var items: [UpdateItem] = []
-        for (name, package) in packages {
-            let current = package.current ?? "?"
-            guard let latest = (package.latest ?? package.wanted)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  latest.first?.isNumber == true else {
-                if name == "error" { throw ProviderError.commandFailed(String(trimmed.prefix(200))) }
+        var hadPackageEntries = false
+
+        for (name, rawEntry) in packages {
+            guard let dicts = dictsFromEntry(rawEntry) else {
+                if name == "error" { throw ProviderError.commandFailed(String(payload.prefix(200))) }
+                throw ProviderError.parsingFailed("npm: unexpected entry format for " + name)
+            }
+
+            let package = dicts.first(where: { ($0["dependent"] as? String) == "global" }) ?? dicts.first ?? [:]
+            let currentRaw = (package["current"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let wanted = (package["wanted"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let latest = (package["latest"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+            let candidate = (latest?.isEmpty == false ? latest : nil) ?? (wanted?.isEmpty == false ? wanted : nil)
+            if let candidate, candidate == "linked" || candidate == "git" || candidate.hasPrefix("git+") {
+                hadPackageEntries = true
+                continue
+            }
+
+            guard let target = candidate, target.first?.isNumber == true else {
+                if name == "error" { throw ProviderError.commandFailed(String(payload.prefix(200))) }
                 throw ProviderError.parsingFailed("npm: missing target version for " + name)
             }
-            if latest == current { continue }
+
+            hadPackageEntries = true
+            let current = (currentRaw?.isEmpty == false ? currentRaw : nil) ?? "?"
+            if target == current { continue }
+            // 镜像站同步滞后时（如本地 0.122.0 > 镜像 0.120.0）绝不误报降级更新
+            if current != "?" && !SparkleVersionComparator.isVersion(target, newerThan: current) {
+                continue
+            }
+
             items.append(UpdateItem(
                 providerId: "npm",
                 name: name,
-                currentVersion: current.isEmpty ? "?" : current,
-                latestVersion: latest,
+                currentVersion: current,
+                latestVersion: target,
                 kind: .cli,
                 needsSudo: false,
                 requiresLogin: false
             ))
         }
 
-        return items.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let sorted = items.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        return ParseOutcome(items: sorted, hadPackageEntries: hadPackageEntries)
+    }
+
+    /// 解析 npm outdated -g --json 输出
+    /// - Parameter jsonString: 命令 stdout JSON 字符串
+    /// - Returns: UpdateItem 数组
+    public static func parse(_ jsonString: String) throws -> [UpdateItem] {
+        try parseDetailed(jsonString).items
     }
 }
 
@@ -122,24 +193,36 @@ public final class NpmProvider: UpdateProvider, @unchecked Sendable {
             throw ProviderError.managerMissing("npm")
         }
 
-        // 镜像加速：用户全局 registry 往往直连 registry.npmjs.org，国内访问单次请求可耗时 10s+，
-        // 整轮 npm outdated 会累积到 90s 以上。此处仅为本次只读扫描临时指定镜像，
-        // 不修改用户的 ~/.npmrc（那是用户的自主选择），也不影响 update() 的实际安装源。
-        var args = ["outdated", "-g", "--json"]
+        // 镜像加速：仅本次只读扫描临时指定镜像；若镜像失败则自动回退到用户默认 registry
         if let mirror = await NpmMirror.current() {
-            args += ["--registry", mirror]
+            do {
+                return try await runOutdated(npmPath: npmPath, registry: mirror)
+            } catch {
+                if error is CancellationError { throw error }
+                return try await runOutdated(npmPath: npmPath, registry: nil)
+            }
+        }
+        return try await runOutdated(npmPath: npmPath, registry: nil)
+    }
+
+    private func runOutdated(npmPath: String, registry: String?) async throws -> [UpdateItem] {
+        var args = ["outdated", "-g", "--json"]
+        if let registry {
+            args += ["--registry", registry]
         }
 
         let result = try await ShellRunner.run(npmPath, arguments: args, timeout: 90)
 
-        // npm outdated 规范：有过期包时退出码为 1，无过期包时为 0
+        // npm outdated 规范：有过期包或镜像条目时退出码为 1，无过期包时为 0
         if result.exitCode == 0 || result.exitCode == 1 {
-            let items = try NpmOutdatedParser.parse(result.stdout)
-            if result.exitCode == 0 || !items.isEmpty { return items }
+            let parsed = try NpmOutdatedParser.parseDetailed(result.stdout)
+            if result.exitCode == 0 || !parsed.items.isEmpty || parsed.hadPackageEntries {
+                return parsed.items
+            }
         }
 
         let err = result.stderr.isEmpty ? result.stdout : result.stderr
-        throw ProviderError.parsingFailed("npm outdated 失败 (exit \(result.exitCode)): \(err.prefix(200))")
+        throw ProviderError.commandFailed("npm outdated 失败 (exit \(result.exitCode)): \(err.prefix(200))")
     }
 
     public func update(_ item: UpdateItem) async throws -> UpdateResult {

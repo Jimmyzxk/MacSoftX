@@ -226,49 +226,53 @@ public struct ScanListView: View {
     }
 
     private var summaryCard: some View {
-        HStack(alignment: .center, spacing: 24) {
-            if appState.isUpdatingAll, let prog = appState.updateAllProgress, prog.total > 0 {
-                batchProgressSummary(prog)
-            } else {
-                pendingSummary
+        ViewThatFits(in: .horizontal) {
+            // 宽屏横排概览卡
+            HStack(alignment: .center, spacing: 20) {
+                if appState.isUpdatingAll, let prog = appState.updateAllProgress, prog.total > 0 {
+                    batchProgressSummary(prog)
+                } else {
+                    pendingSummary(distributionMaxWidth: 380)
+                }
+
+                Spacer(minLength: 12)
+
+                batchActionColumn(alignment: .trailing)
             }
+            .padding(20)
 
-            Spacer(minLength: 12)
+            // 窄空间竖排布局（打开 Inspector 后自动切换）
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .center, spacing: 12) {
+                    if appState.isUpdatingAll, let prog = appState.updateAllProgress, prog.total > 0 {
+                        batchProgressSummary(prog)
+                    } else {
+                        pendingSummaryHeader
+                    }
+                    Spacer(minLength: 8)
+                    batchUpdateButton
+                }
 
-            VStack(alignment: .trailing, spacing: 8) {
-                Button {
-                    Task { await appState.updateAll() }
-                } label: {
-                    HStack(spacing: 7) {
-                        if appState.isUpdatingAll {
-                            ProgressView().controlSize(.small).tint(.white)
-                            Text("正在更新…")
-                        } else {
-                            Image(systemName: "arrow.down.circle.fill")
-                            Text("全部更新")
-                            if updatableCount > 0 {
-                                Text("\(updatableCount)")
-                                    .monospacedDigit()
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 1)
-                                    .background(Capsule().fill(Color.white.opacity(0.22)))
+                if !appState.isUpdatingAll && appState.remainingCount > 0 {
+                    VStack(alignment: .leading, spacing: 8) {
+                        DSSourceDistributionBar(segments: breakdownSegments, height: 6)
+                        DSWrapLayout(spacing: 12, lineSpacing: 6) {
+                            ForEach(breakdownSegments.prefix(6), id: \.sourceId) { seg in
+                                DSSourceLegendItem(sourceId: seg.sourceId, name: EcosystemTheme.displayName(for: seg.sourceId), count: seg.count)
                             }
                         }
                     }
                 }
-                .buttonStyle(DSCapsuleButtonStyle(kind: .prominent, compact: false))
-                .disabled(appState.isUpdatingAll || updatableCount == 0)
-                .help("按顺序逐项更新可直接处理的软件；需管理员、需登录、系统组件和需在应用内更新的项目会被跳过")
 
-                Text(batchFootnote)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(DesignSystem.Colors.textTertiary)
-                    .multilineTextAlignment(.trailing)
-                    .lineLimit(2)
-                    .frame(maxWidth: 220, alignment: .trailing)
+                if !appState.isUpdatingAll {
+                    Text(batchFootnote)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(DesignSystem.Colors.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
+            .padding(18)
         }
-        .padding(20)
         .background(
             RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.card, style: .continuous)
                 .fill(DesignSystem.Colors.card)
@@ -290,6 +294,44 @@ public struct ScanListView: View {
         )
     }
 
+    private var batchUpdateButton: some View {
+        Button {
+            Task { await appState.updateAll() }
+        } label: {
+            HStack(spacing: 7) {
+                if appState.isUpdatingAll {
+                    ProgressView().controlSize(.small).tint(.white)
+                    Text("正在更新…")
+                } else {
+                    Image(systemName: "arrow.down.circle.fill")
+                    Text("全部更新")
+                    if updatableCount > 0 {
+                        Text("\(updatableCount)")
+                            .monospacedDigit()
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(Capsule().fill(Color.white.opacity(0.22)))
+                    }
+                }
+            }
+        }
+        .buttonStyle(DSCapsuleButtonStyle(kind: .prominent, compact: false))
+        .disabled(appState.isUpdatingAll || updatableCount == 0)
+        .help("按顺序逐项更新可直接处理的软件；需管理员、需登录、系统组件和需在应用内更新的项目会被跳过")
+    }
+
+    private func batchActionColumn(alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 8) {
+            batchUpdateButton
+            Text(batchFootnote)
+                .font(.system(size: 10.5))
+                .foregroundStyle(DesignSystem.Colors.textTertiary)
+                .multilineTextAlignment(.trailing)
+                .lineLimit(2)
+                .frame(maxWidth: 220, alignment: .trailing)
+        }
+    }
+
     private var batchFootnote: String {
         let skipped = appState.pendingItems.count - updatableCount
         if updatableCount == 0 && skipped > 0 { return "剩余项目都需要在应用内或终端中处理" }
@@ -297,32 +339,38 @@ public struct ScanListView: View {
         return "逐项执行，失败的项目可单独重试"
     }
 
+    private var pendingSummaryHeader: some View {
+        let remaining = appState.remainingCount
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text("\(remaining)")
+                .font(DesignSystem.Typography.metricHero)
+                .monospacedDigit()
+                .foregroundStyle(remaining > 0 ? DesignSystem.Colors.textPrimary : DesignSystem.Colors.textSecondary)
+                .contentTransition(.numericText())
+            VStack(alignment: .leading, spacing: 2) {
+                Text(remaining > 0 ? "项更新可用" : "项待处理")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(DesignSystem.Colors.textPrimary)
+                Text(summaryDetail)
+                    .font(DesignSystem.Typography.meta)
+                    .foregroundStyle(DesignSystem.Colors.textSecondary)
+                    .monospacedDigit()
+                    .lineLimit(1)
+            }
+        }
+    }
+
     @ViewBuilder
-    private var pendingSummary: some View {
+    private func pendingSummary(distributionMaxWidth: CGFloat) -> some View {
         let remaining = appState.remainingCount
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("\(remaining)")
-                    .font(DesignSystem.Typography.metricHero)
-                    .monospacedDigit()
-                    .foregroundStyle(remaining > 0 ? DesignSystem.Colors.textPrimary : DesignSystem.Colors.textSecondary)
-                    .contentTransition(.numericText())
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(remaining > 0 ? "项更新可用" : "项待处理")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(DesignSystem.Colors.textPrimary)
-                    Text(summaryDetail)
-                        .font(DesignSystem.Typography.meta)
-                        .foregroundStyle(DesignSystem.Colors.textSecondary)
-                        .monospacedDigit()
-                }
-            }
+            pendingSummaryHeader
 
             if remaining > 0 {
                 VStack(alignment: .leading, spacing: 8) {
                     DSSourceDistributionBar(segments: breakdownSegments, height: 6)
-                        .frame(maxWidth: 380)
-                    HStack(spacing: 14) {
+                        .frame(maxWidth: distributionMaxWidth)
+                    DSWrapLayout(spacing: 12, lineSpacing: 6) {
                         ForEach(breakdownSegments.prefix(6), id: \.sourceId) { seg in
                             DSSourceLegendItem(sourceId: seg.sourceId, name: EcosystemTheme.displayName(for: seg.sourceId), count: seg.count)
                         }

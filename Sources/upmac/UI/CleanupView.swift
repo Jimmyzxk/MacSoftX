@@ -650,6 +650,7 @@ private struct CleanupSoftwareRow: View {
                     }
                 }
             }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
 
             Spacer(minLength: 8)
 
@@ -664,6 +665,7 @@ private struct CleanupSoftwareRow: View {
         .padding(.horizontal, DesignSystem.RowMetrics.horizontalPadding)
         .frame(height: DesignSystem.RowMetrics.rowHeight)
         .background(isHovered ? DesignSystem.Colors.rowHoverBackground : Color.clear)
+        .clipped()
         .contentShape(Rectangle())
         .onHover { isHovered = $0 }
     }
