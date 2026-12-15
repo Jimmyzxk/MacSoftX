@@ -608,6 +608,10 @@ final class QuitDelegate: NSObject, NSApplicationDelegate {
     static weak var state: AppState?
     private var cleaningUp = false
 
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        AppearanceManager.shared.apply()
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if !cleaningUp {
             cleaningUp = true
@@ -642,6 +646,7 @@ struct upmacApp: App {
     var body: some Scene {
         MenuBarExtra {
             MenuBarBubbleView(appState: appState)
+                .background(DesignSystem.Colors.canvas)
                 .preferredColorScheme(appearanceManager.appearance.colorScheme)
         } label: {
             HStack(spacing: 5) {
@@ -660,10 +665,10 @@ struct upmacApp: App {
 
         WindowGroup("Macsoft X", id: "main") {
             CockpitView(appState: appState)
-                .frame(minWidth: 880, minHeight: 520)
                 .preferredColorScheme(appearanceManager.appearance.colorScheme)
         }
-        .defaultSize(width: 960, height: 600)
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1160, height: 740)
         .commands {
             CommandGroup(replacing: .appSettings) {
                 Button("设置…") {

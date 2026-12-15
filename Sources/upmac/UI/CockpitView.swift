@@ -158,9 +158,9 @@ public struct CockpitView: View {
             }
         }
         .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.88), value: isInspectorVisible)
-        .background(DesignSystem.Colors.canvas)
+        .frame(minWidth: 980, minHeight: 640)
+        .background(DesignSystem.Colors.canvas.ignoresSafeArea())
         .ignoresSafeArea(.container, edges: .top)
-        .frame(minWidth: 980, minHeight: 600)
         .background { shortcutsOverlay }
         .background {
             WindowAccessor { window in
@@ -168,8 +168,10 @@ public struct CockpitView: View {
                 window.title = "Macsoft X"
                 window.titleVisibility = .hidden
                 window.titlebarAppearsTransparent = true
+                window.titlebarSeparatorStyle = .none
                 window.styleMask.insert(.fullSizeContentView)
                 window.isMovableByWindowBackground = false
+                window.appearance = AppearanceManager.shared.appearance.nsAppearance
             }
         }
         .onChange(of: selectedTab) { _, newTab in
@@ -615,7 +617,7 @@ public struct CockpitView: View {
 private struct SidebarBackground: View {
     var body: some View {
         ZStack {
-            VisualEffectBackground(material: .sidebar, blendingMode: .behindWindow)
+            VisualEffectBackground(material: .sidebar, blendingMode: .withinWindow)
             DesignSystem.Colors.sidebarTint
         }
     }

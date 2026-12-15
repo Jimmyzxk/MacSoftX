@@ -24,6 +24,14 @@ public enum AppAppearance: String, CaseIterable, Identifiable, Codable, Sendable
         case .dark: return .dark
         }
     }
+
+    public var nsAppearance: NSAppearance? {
+        switch self {
+        case .system: return nil
+        case .light: return NSAppearance(named: .aqua)
+        case .dark: return NSAppearance(named: .darkAqua)
+        }
+    }
 }
 
 /// 外观管理器：管理全局外观偏好，并持久化到 state.json settings.appearance
@@ -34,6 +42,7 @@ public final class AppearanceManager: ObservableObject {
     @Published public var appearance: AppAppearance = .system {
         didSet {
             persist()
+            apply()
         }
     }
 
@@ -42,6 +51,7 @@ public final class AppearanceManager: ObservableObject {
 
     private init() {
         load()
+        apply()
     }
 
     public func load() {
@@ -54,6 +64,17 @@ public final class AppearanceManager: ObservableObject {
         loading = true
         self.appearance = appAppearance
         loading = false
+        apply()
+    }
+
+    /// 同步 AppKit 的 NSApp 与全部窗口外观（避免与 SwiftUI .preferredColorScheme 不同步）
+    public func apply() {
+        guard let app = NSApp else { return }
+        let target = appearance.nsAppearance
+        app.appearance = target
+        for window in app.windows {
+            window.appearance = target
+        }
     }
 
     private func persist() {

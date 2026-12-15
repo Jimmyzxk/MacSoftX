@@ -48,6 +48,8 @@ cat > "${CONTENTS_DIR}/Info.plist" << EOF
     <string>Macsoft X</string>
     <key>CFBundleExecutable</key>
     <string>upmac</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>io.github.jimmyzxk.macsoftx</string>
     <key>CFBundleVersion</key>
