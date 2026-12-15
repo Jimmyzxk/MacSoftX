@@ -631,30 +631,17 @@ struct upmacApp: App {
     @ObservedObject private var appearanceManager = AppearanceManager.shared
     @Environment(\.openWindow) private var openWindow
 
-    private static let menuBarIcon: NSImage? = {
-        let bundlePath = Bundle.main.path(forResource: "menuicon-template@2x", ofType: "png")
-            ?? Bundle.main.path(forResource: "menuicon-template@1x", ofType: "png")
-        guard let path = bundlePath,
-              let img = NSImage(contentsOf: URL(fileURLWithPath: path)) else {
-            return nil
-        }
-        img.isTemplate = true
-        img.size = NSSize(width: 18, height: 18)
-        return img
-    }()
+    private static let menuBarIcon: NSImage = BrandIconGeometry.makeMenuBarTemplateImage(pointSize: 18)
 
     var body: some Scene {
         MenuBarExtra {
             MenuBarBubbleView(appState: appState)
                 .background(DesignSystem.Colors.canvas)
                 .preferredColorScheme(appearanceManager.appearance.colorScheme)
+                .syncWindowAppearance(appearanceManager.appearance)
         } label: {
             HStack(spacing: 5) {
-                if let img = Self.menuBarIcon {
-                    Image(nsImage: img)
-                } else {
-                    Image(systemName: "arrow.triangle.2.circlepath")
-                }
+                Image(nsImage: Self.menuBarIcon)
                 if appState.remainingCount > 0 {
                     Text("\(appState.remainingCount)")
                         .font(.system(.body, design: .rounded))
@@ -666,6 +653,7 @@ struct upmacApp: App {
         WindowGroup("Macsoft X", id: "main") {
             CockpitView(appState: appState)
                 .preferredColorScheme(appearanceManager.appearance.colorScheme)
+                .syncWindowAppearance(appearanceManager.appearance)
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1160, height: 740)
@@ -695,12 +683,14 @@ struct upmacApp: App {
         Window("详情", id: "detail") {
             DetailFloatingView(appState: appState)
                 .preferredColorScheme(appearanceManager.appearance.colorScheme)
+                .syncWindowAppearance(appearanceManager.appearance)
         }
         .windowResizability(.contentSize)
 
         Window("设置", id: "settings") {
             SettingsView()
                 .preferredColorScheme(appearanceManager.appearance.colorScheme)
+                .syncWindowAppearance(appearanceManager.appearance)
                 .environmentObject(appState)
         }
         .windowResizability(.contentSize)

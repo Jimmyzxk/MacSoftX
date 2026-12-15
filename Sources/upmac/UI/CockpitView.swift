@@ -955,13 +955,16 @@ public struct WindowAccessor: NSViewRepresentable {
     }
 
     public func updateNSView(_ nsView: NSView, context: Context) {
+        if let configuringView = nsView as? WindowConfiguringView {
+            configuringView.configure = configure
+        }
         if let window = nsView.window {
             configure(window)
         }
     }
 
     private final class WindowConfiguringView: NSView {
-        let configure: (NSWindow) -> Void
+        var configure: (NSWindow) -> Void
 
         init(configure: @escaping (NSWindow) -> Void) {
             self.configure = configure

@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 /// 纯 SwiftUI 矢量循环双箭头剪影（上弧+下弧+双箭头，C2 核心徽记与菜单栏同款）
 public struct BrandDualArrowsView: View {
@@ -127,7 +128,7 @@ public struct BrandAppIconView: View {
 }
 
 /// appicon-v2 几何与配色（单位：主体 824 坐标）
-enum BrandIconGeometry {
+public enum BrandIconGeometry {
     static let unit: CGFloat = 824
 
     struct Pane {
@@ -267,19 +268,104 @@ enum BrandIconGeometry {
     }
 
     static func drawSilhouette(in ctx: inout GraphicsContext, side: CGFloat) {
-        let k = side / unit
-        let opacities: [Double] = [0.35, 0.6, 1.0]
-        for (pane, alpha) in zip(panes, opacities) {
-            let rect = scaled(pane.rect, k)
-            ctx.fill(Path(roundedRect: rect, cornerRadius: pane.radius * k), with: .color(Color.primary.opacity(alpha)))
+        let s = side / 18.0
+        let topRect = CGRect(x: 5 * s, y: 1.5 * s, width: 8 * s, height: 1.5 * s)
+        let midRect = CGRect(x: 3.5 * s, y: 4 * s, width: 11 * s, height: 2 * s)
+        let frontRect = CGRect(x: 2 * s, y: 7 * s, width: 14 * s, height: 10 * s)
+
+        ctx.fill(Path(roundedRect: topRect, cornerRadius: 0.75 * s), with: .color(.primary))
+        ctx.fill(Path(roundedRect: midRect, cornerRadius: 1.0 * s), with: .color(.primary))
+
+        var frontAndArrow = Path(roundedRect: frontRect, cornerRadius: 2.4 * s)
+        let arrowPts: [(CGFloat, CGFloat)] = [
+            (9.0, 8.3), (12.8, 12.1), (10.4, 12.1),
+            (10.4, 15.4), (7.6, 15.4), (7.6, 12.1), (5.2, 12.1)
+        ]
+        frontAndArrow.addLines(arrowPts.map { CGPoint(x: $0.0 * s, y: $0.1 * s) })
+        frontAndArrow.closeSubpath()
+        ctx.fill(frontAndArrow, with: .color(.primary), style: FillStyle(eoFill: true))
+    }
+
+    /// 在 CoreGraphics 上下文中绘制 18×18 坐标系的菜单栏模板剪影（三层叠加 + 镂空上行箭头）
+    static func drawMenuBarTemplate(in ctx: CGContext, size: CGFloat) {
+        let s = size / 18.0
+        ctx.saveGState()
+        // 翻转 Y 轴为 top-down 坐标系，确保与 SVG / SwiftUI 上下方向一致
+        ctx.translateBy(x: 0, y: size)
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
+
+        // 1. 顶层叠片
+        let topPath = CGPath(
+            roundedRect: CGRect(x: 5 * s, y: 1.5 * s, width: 8 * s, height: 1.5 * s),
+            cornerWidth: 0.75 * s,
+            cornerHeight: 0.75 * s,
+            transform: nil
+        )
+        ctx.addPath(topPath)
+        ctx.fillPath()
+
+        // 2. 中层叠片
+        let midPath = CGPath(
+            roundedRect: CGRect(x: 3.5 * s, y: 4 * s, width: 11 * s, height: 2 * s),
+            cornerWidth: 1.0 * s,
+            cornerHeight: 1.0 * s,
+            transform: nil
+        )
+        ctx.addPath(midPath)
+        ctx.fillPath()
+
+        // 3. 前层卡片 + 内部镂空上行箭头（evenOdd 规则挖空中心箭头）
+        let frontAndArrow = CGMutablePath()
+        frontAndArrow.addRoundedRect(
+            in: CGRect(x: 2 * s, y: 7 * s, width: 14 * s, height: 10 * s),
+            cornerWidth: 2.4 * s,
+            cornerHeight: 2.4 * s
+        )
+        let arrowPts: [(CGFloat, CGFloat)] = [
+            (9.0, 8.3), (12.8, 12.1), (10.4, 12.1),
+            (10.4, 15.4), (7.6, 15.4), (7.6, 12.1), (5.2, 12.1)
+        ]
+        frontAndArrow.move(to: CGPoint(x: arrowPts[0].0 * s, y: arrowPts[0].1 * s))
+        for pt in arrowPts.dropFirst() {
+            frontAndArrow.addLine(to: CGPoint(x: pt.0 * s, y: pt.1 * s))
         }
-        var cut = ctx
-        cut.blendMode = .destinationOut
-        let arrow = arrowPath(k)
-        cut.fill(arrow, with: .color(.black))
-        cut.stroke(arrow, with: .color(.black), style: StrokeStyle(lineWidth: 22 * k, lineJoin: .round))
-        let track = scaled(progressRect, k)
-        cut.fill(Path(roundedRect: track, cornerRadius: track.height / 2), with: .color(.black))
+        frontAndArrow.closeSubpath()
+
+        ctx.addPath(frontAndArrow)
+        ctx.fillPath(using: .evenOdd)
+        ctx.restoreGState()
+    }
+
+    /// 生成供 macOS 顶部菜单栏使用的 Template NSImage（内含 1x 18×18 与 2x 36×36 清晰位图）
+    public static func makeMenuBarTemplateImage(pointSize: CGFloat = 18) -> NSImage {
+        let image = NSImage(size: NSSize(width: pointSize, height: pointSize))
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+
+        for scale in [1, 2] {
+            let pixelSide = Int(round(pointSize * CGFloat(scale)))
+            guard let ctx = CGContext(
+                data: nil,
+                width: pixelSide,
+                height: pixelSide,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else {
+                continue
+            }
+            ctx.clear(CGRect(x: 0, y: 0, width: pixelSide, height: pixelSide))
+            drawMenuBarTemplate(in: ctx, size: CGFloat(pixelSide))
+            if let cgImage = ctx.makeImage() {
+                let rep = NSBitmapImageRep(cgImage: cgImage)
+                rep.size = NSSize(width: pointSize, height: pointSize)
+                image.addRepresentation(rep)
+            }
+        }
+
+        image.isTemplate = true
+        return image
     }
 
     static func hex(_ value: UInt32) -> Color {

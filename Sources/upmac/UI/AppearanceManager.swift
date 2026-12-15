@@ -67,13 +67,28 @@ public final class AppearanceManager: ObservableObject {
         apply()
     }
 
-    /// 同步 AppKit 的 NSApp 与全部窗口外观（避免与 SwiftUI .preferredColorScheme 不同步）
+    /// 判断窗口是否为 macOS 顶部菜单栏 StatusItem 容器窗口
+    ///
+    /// 顶部菜单栏底色随桌面壁纸自动适配（浅壁纸为亮底黑字，深壁纸为暗底白字），
+    /// 若覆盖 NSApp 或 NSStatusBarWindow 的 appearance 会导致图标与系统菜单栏反色。
+    public static func isStatusBarWindow(_ window: NSWindow) -> Bool {
+        if window.level == .statusBar { return true }
+        let className = NSStringFromClass(type(of: window))
+        return className.contains("StatusBarWindow")
+    }
+
+    /// 同步各内容窗口的 AppKit 外观，严格保持 NSApp 与顶部状态栏窗口随系统菜单栏自动适配
     public func apply() {
         guard let app = NSApp else { return }
         let target = appearance.nsAppearance
-        app.appearance = target
+        // 严禁覆盖 NSApp.appearance：否则顶部状态栏会忽略壁纸明暗，造成深浅图标完全反色
+        app.appearance = nil
         for window in app.windows {
-            window.appearance = target
+            if Self.isStatusBarWindow(window) {
+                window.appearance = nil
+            } else {
+                window.appearance = target
+            }
         }
     }
 
@@ -89,5 +104,19 @@ public final class AppearanceManager: ObservableObject {
         case .success: saveError = nil
         case .failure(let error): saveError = "外观仅本次生效：" + error.localizedDescription
         }
+    }
+}
+
+public extension View {
+    /// 仅对非顶部状态栏的内容窗口同步 AppKit 外观，防止污染 NSStatusBarWindow
+    func syncWindowAppearance(_ appearance: AppAppearance) -> some View {
+        background(
+            WindowAccessor { window in
+                guard !AppearanceManager.isStatusBarWindow(window) else { return }
+                if window.appearance != appearance.nsAppearance {
+                    window.appearance = appearance.nsAppearance
+                }
+            }
+        )
     }
 }
