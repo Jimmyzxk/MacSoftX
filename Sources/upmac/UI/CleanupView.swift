@@ -8,7 +8,10 @@ public enum CleanupSubSection: String, CaseIterable, Identifiable {
 }
 
 /// 清理页（两区块：可卸载软件 + 发现的残留孤儿文件）
-/// 严格遵循 docs/07 §2、docs/08 状态诚实性原则
+/// 严格遵循 docs/07 §2、docs/08 状态诚实性原则：
+/// - 库存未完整加载（`loadState != .complete`）时绝不展示「确认残留」，只给出暂停说明；
+/// - 不可卸载项（`unavailableReason`）禁用按钮并在行内写明原因；
+/// - 清理前先 `recheck` 复核，再由 LeftoverScanner 一律移入废纸篓（可还原）。
 public struct CleanupView: View {
     @ObservedObject var appState: AppState
     @ObservedObject var inventoryService: InventoryService
@@ -28,17 +31,8 @@ public struct CleanupView: View {
     @State private var showTrashConfirmAlert: Bool = false
     @State private var cleanupResultBanner: String? = nil
     @State private var outcome: CleanupOutcome = .success
-    private var resultColor: Color {
-        switch outcome {
-        case .success: return DesignSystem.Colors.success
-        case .partial: return DesignSystem.Colors.warning
-        case .failure: return DesignSystem.Colors.error
-        }
-    }
     @State private var isSuspectedExpanded: Bool = false
 
-    // 悬浮行状态
-    @State private var hoveredItemId: String? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(appState: AppState, inventoryService: InventoryService) {
@@ -46,14 +40,23 @@ public struct CleanupView: View {
         self.inventoryService = inventoryService
     }
 
-    // 过滤掉系统保护应用的可卸载项
+    private var resultColor: Color {
+        switch outcome {
+        case .success: return DesignSystem.Colors.success
+        case .partial: return DesignSystem.Colors.warning
+        case .failure: return DesignSystem.Colors.error
+        }
+    }
+
+    // MARK: - 数据
+
+    /// 过滤掉系统保护应用的可卸载项
     private var filteredSoftware: [InventoryItem] {
         inventoryService.items.filter { item in
             // 排除 Apple 核心应用（com.apple. 或 /System 目录）
             if let bid = item.bundleId, bid.hasPrefix("com.apple.") { return false }
             if let path = item.path, path.hasPrefix("/System") { return false }
 
-            // 分类过滤
             switch categoryFilter {
             case .all: break
             case .app:
@@ -62,13 +65,17 @@ public struct CleanupView: View {
                 guard item.kind == .cli else { return false }
             }
 
-            // 搜索过滤
             let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             guard !q.isEmpty else { return true }
             return item.name.lowercased().contains(q) ||
                    item.sourceDisplayName.lowercased().contains(q) ||
                    (item.bundleId?.lowercased().contains(q) ?? false)
         }
+    }
+
+    /// 库存是否已完整加载（残留判定的唯一前提）
+    private var isInventoryComplete: Bool {
+        inventoryService.loadState == .complete
     }
 
     private var confirmedLeftovers: [LeftoverItem] {
@@ -79,14 +86,6 @@ public struct CleanupView: View {
         leftovers.filter { $0.confidence == .suspected || $0.confidence == .toConfirm }
     }
 
-    private var safeLeftovers: [LeftoverItem] {
-        leftovers.filter { $0.category == .safe }
-    }
-
-    private var cautionLeftovers: [LeftoverItem] {
-        leftovers.filter { $0.category == .caution }
-    }
-
     private var selectedLeftoversCount: Int {
         leftovers.filter { $0.isSelected }.count
     }
@@ -95,40 +94,28 @@ public struct CleanupView: View {
         leftovers.filter { $0.isSelected }.reduce(0) { $0 + $1.sizeInBytes }
     }
 
+    private var totalLeftoversSize: Int64 {
+        leftovers.reduce(0) { $0 + $1.sizeInBytes }
+    }
+
+    /// 分段标签上的残留计数：库存不完整时不给出数字，避免暗示「已确认」
+    private var leftoverTabCount: Int? {
+        isInventoryComplete ? leftovers.count : nil
+    }
+
+    // MARK: - Body
+
     public var body: some View {
         VStack(spacing: 0) {
-            // 顶部子分段选择器与工具条
             headerToolbar
 
-            // 结果通知条（若有）
             if let banner = cleanupResultBanner {
-                HStack(spacing: DesignSystem.Spacing.s) {
-                    Image(systemName: outcome == .success ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                        .font(DesignSystem.Typography.meta)
-                        .foregroundStyle(resultColor)
-                    Text(banner)
-                        .font(DesignSystem.Typography.meta)
-                        .foregroundStyle(DesignSystem.Colors.textPrimary)
-                    Spacer()
-                    Button {
-                        cleanupResultBanner = nil
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(DesignSystem.Colors.textTertiary)
-                            .frame(width: 22, height: 22)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("关闭通知")
-                }
-                .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
-                .padding(.vertical, 7)
-                .background(resultColor.opacity(0.12))
-                .overlay(alignment: .bottom) { DSHairline() }
+                resultBanner(banner)
+                    .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
+                    .padding(.bottom, DesignSystem.Spacing.m)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
-            // 主体内容
             Group {
                 switch activeSection {
                 case .software:
@@ -137,8 +124,9 @@ public struct CleanupView: View {
                     leftoversListView
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: cleanupResultBanner)
         .sheet(item: $selectedItemForUninstall) { item in
             UninstallPlanSheet(item: item) {
                 Task {
@@ -159,446 +147,417 @@ public struct CleanupView: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("将把已选的 \(selectedLeftoversCount) 项残留文件（共 \(ByteCountFormatter.string(fromByteCount: selectedLeftoversSize, countStyle: .file))）移入废纸篓。\n文件可随时在 macOS 废纸篓中还原。")
+            Text("将把已选的 \(selectedLeftoversCount) 项残留文件（共 \(ByteCountFormatter.string(fromByteCount: selectedLeftoversSize, countStyle: .file))）移入废纸篓。\n清理前会重新核对库存与文件状态，文件可随时在 macOS 废纸篓中还原。")
         }
     }
 
-    // MARK: - 1. 顶部工具条（与主列表 16pt 基准线严格对齐，segmented Picker 隐藏空标签消除左侧偏移）
+    // MARK: - 顶部工具条
+
     private var headerToolbar: some View {
-        HStack(spacing: DesignSystem.Spacing.m) {
-            Picker("清理视图", selection: $activeSection) {
-                Text("可卸载软件 (\(filteredSoftware.count))").tag(CleanupSubSection.software)
-                Text("发现的残留 (\(leftovers.count))").tag(CleanupSubSection.leftovers)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(width: 268)
+        HStack(spacing: 10) {
+            DSPillTabs(
+                options: [
+                    (value: CleanupSubSection.software, title: CleanupSubSection.software.rawValue, count: filteredSoftware.count),
+                    (value: CleanupSubSection.leftovers, title: CleanupSubSection.leftovers.rawValue, count: leftoverTabCount)
+                ],
+                selection: $activeSection
+            )
 
             Spacer(minLength: 8)
 
             if activeSection == .software {
-                // 搜索框（与主工具栏同款风格）
-                HStack(spacing: DesignSystem.Spacing.xs) {
-                    Image(systemName: "magnifyingglass")
-                        .font(DesignSystem.Typography.meta)
-                        .foregroundStyle(DesignSystem.Colors.textSecondary)
-                    TextField("搜索软件名称或来源", text: $searchText)
-                        .textFieldStyle(.plain)
-                        .font(DesignSystem.Typography.body)
-                    if !searchText.isEmpty {
-                        Button {
-                            searchText = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(DesignSystem.Typography.meta)
-                                .foregroundStyle(DesignSystem.Colors.textSecondary)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("清除搜索")
-                    }
-                }
-                .padding(.horizontal, DesignSystem.Spacing.s)
-                .padding(.vertical, DesignSystem.Spacing.xs)
-                .background(
-                    RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
-                        .fill(DesignSystem.Colors.subtleFill)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
-                        .strokeBorder(DesignSystem.Colors.hairline, lineWidth: 0.5)
-                )
-                .frame(width: 176)
+                DSSearchField(placeholder: "搜索软件名称或来源", text: $searchText, width: 200)
 
-                // 分类选择
-                Picker("类别", selection: $categoryFilter) {
-                    ForEach(CategoryFilter.allCases) { cat in
-                        Text(cat.rawValue).tag(cat)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 148)
+                DSPillTabs(
+                    options: CategoryFilter.allCases.map { (value: $0, title: $0.rawValue, count: nil) },
+                    selection: $categoryFilter
+                )
             } else {
                 Button {
-                    Task {
-                        await scanLeftovers()
-                    }
+                    Task { await scanLeftovers() }
                 } label: {
-                    Label("立即扫描", systemImage: "arrow.clockwise")
+                    Label("重新扫描", systemImage: "arrow.clockwise")
                         .symbolEffect(.rotate, options: .repeating, isActive: isScanningLeftovers && !reduceMotion)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(DSCapsuleButtonStyle(kind: .secondary, compact: false))
                 .disabled(isScanningLeftovers || isProcessing)
+                .help("重新扫描孤儿残留")
             }
         }
         .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
-        .padding(.vertical, DesignSystem.Spacing.s)
-        .background(DesignSystem.Colors.barBackground)
-        .overlay(alignment: .bottom) { DSHairline() }
+        .padding(.bottom, DesignSystem.Spacing.m)
     }
 
-    // MARK: - 2. 区块 A：可卸载软件列表（与 Scan/Inventory 共享 56pt 行高、36pt 图标与 16pt 对齐基线）
+    private func resultBanner(_ text: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: outcome == .success ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(resultColor)
+            Text(text)
+                .font(DesignSystem.Typography.bodyMedium)
+                .foregroundStyle(DesignSystem.Colors.textPrimary)
+                .lineLimit(2)
+            Spacer(minLength: 8)
+            Button {
+                cleanupResultBanner = nil
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(DesignSystem.Colors.textSecondary)
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("关闭通知")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .dsTintedCard(resultColor, cornerRadius: 10)
+    }
+
+    // MARK: - 区块 A：可卸载软件
+
     @ViewBuilder
     private var softwareListView: some View {
-        if filteredSoftware.isEmpty {
+        if inventoryService.items.isEmpty && inventoryService.isLoading {
+            loadingState(title: "正在整理已安装软件…")
+        } else if filteredSoftware.isEmpty {
             DSEmptyStateView(
                 style: .neutral(systemImage: "magnifyingglass"),
                 title: "未找到可卸载软件",
                 subtitle: searchText.isEmpty ? "当前分类下暂无可卸载项目" : "尝试换个关键词或切换分类"
             )
         } else {
+            let apps = filteredSoftware.filter { $0.kind == .app }
+            let clis = filteredSoftware.filter { $0.kind == .cli }
             ScrollView {
-                LazyVStack(spacing: DesignSystem.Spacing.rowSpacing) {
-                    ForEach(filteredSoftware) { item in
-                        softwareRow(item)
+                VStack(alignment: .leading, spacing: 18) {
+                    safetyNote(
+                        systemImage: "shield.lefthalf.filled",
+                        text: "卸载前会先展示完整方案：包管理器安装的软件使用对应命令卸载，其余应用移入废纸篓，系统内置应用已自动排除。"
+                    )
+                    if !apps.isEmpty {
+                        softwareGroup(title: "应用", systemImage: "square.grid.2x2.fill", tint: EcosystemTheme.apps, items: apps)
                     }
-                }
-                .padding(DesignSystem.Spacing.listOuterPadding)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func softwareRow(_ item: InventoryItem) -> some View {
-        let isHovered = hoveredItemId == item.id
-
-        HStack(spacing: DesignSystem.Spacing.m) {
-            // 图标 36pt（与 ScanRowView / InventoryRowView 统一）
-            AppIconView(
-                name: item.name,
-                softwareKind: item.kind,
-                sourceId: item.sourceId,
-                path: item.path,
-                size: DesignSystem.RowMetrics.iconSize
-            )
-
-            // 两行结构（行 1：名称 13pt medium；行 2：来源 · 等宽版本 · 路径）
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.name)
-                    .font(DesignSystem.Typography.bodyMedium)
-                    .foregroundStyle(DesignSystem.Colors.textPrimary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-
-                HStack(spacing: 4) {
-                    Circle()
-                        .fill(EcosystemTheme.color(for: item.sourceId))
-                        .frame(width: DesignSystem.Spacing.dotSize, height: DesignSystem.Spacing.dotSize)
-
-                    Text(item.sourceDisplayName)
-                        .font(DesignSystem.Typography.meta)
-                        .foregroundStyle(DesignSystem.Colors.textSecondary)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-
-                    Text("·")
-                        .font(DesignSystem.Typography.meta)
-                        .foregroundStyle(DesignSystem.Colors.textTertiary)
-
-                    Text(item.version)
-                        .font(DesignSystem.Typography.version)
-                        .foregroundStyle(DesignSystem.Colors.textSecondary)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-
-                    if let path = item.path {
-                        Text("·")
-                            .font(DesignSystem.Typography.meta)
-                            .foregroundStyle(DesignSystem.Colors.textTertiary)
-                        Text(path)
-                            .font(DesignSystem.Typography.meta)
-                            .foregroundStyle(DesignSystem.Colors.textTertiary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
-                }
-            }
-
-            Spacer(minLength: 8)
-
-            // Hover 显现「卸载」按钮（占位稳态 opacity，行布局不跳动）
-            Button {
-                selectedItemForUninstall = item
-            } label: {
-                Label("卸载", systemImage: "trash")
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(DesignSystem.Colors.error)
-            .controlSize(.small)
-            .disabled(isProcessing || UninstallService.shared.resolveUninstallMethod(for: item).unavailableReason != nil)
-            .help(UninstallService.shared.resolveUninstallMethod(for: item).unavailableReason ?? "卸载")
-            .opacity(isHovered ? 1.0 : 0.0)
-            .allowsHitTesting(isHovered)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: isHovered)
-        }
-        .padding(.horizontal, DesignSystem.RowMetrics.horizontalPadding)
-        .frame(height: DesignSystem.RowMetrics.rowHeight)
-        .background(
-            RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
-                .fill(isHovered ? DesignSystem.Colors.rowHoverBackground : Color.clear)
-        )
-        .contentShape(Rectangle())
-        .onHover { hovering in
-            if hovering {
-                hoveredItemId = item.id
-            } else if hoveredItemId == item.id {
-                hoveredItemId = nil
-            }
-        }
-    }
-
-    // MARK: - 3. 区块 B：发现的残留列表
-    private var leftoversListView: some View {
-        VStack(spacing: 0) {
-            if isScanningLeftovers {
-                VStack(spacing: DesignSystem.Spacing.m) {
-                    Spacer()
-                    ProgressView()
-                        .controlSize(.regular)
-                    Text("正在扫描孤儿残留文件…")
-                        .font(DesignSystem.Typography.meta)
-                        .foregroundStyle(DesignSystem.Colors.textSecondary)
-                    Spacer()
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if inventoryService.loadState != .complete {
-                Text(inventoryService.isLoading ? "正在核对软件库存…" : "软件库存不完整，已暂停残留清理。请重新扫描。")
-                    .foregroundStyle(DesignSystem.Colors.warning)
-                Button("重新扫描") {
-                    Task { await inventoryService.refresh(); await scanLeftovers() }
-                }.disabled(inventoryService.isLoading)
-            } else if leftovers.isEmpty {
-                DSEmptyStateView(
-                    style: .success(systemImage: "checkmark.shield.fill"),
-                    title: "未发现孤儿残留文件",
-                    subtitle: "规则库中暂未检测到已卸载软件遗留的无主配置或缓存"
-                )
-            } else {
-                // 顶部统计条：确认残留 N 项 / 疑似 M 项（分开关，疑似默认折叠，宁缺毋滥原则）
-                HStack(spacing: DesignSystem.Spacing.m) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(DesignSystem.Typography.meta)
-                            .foregroundStyle(DesignSystem.Colors.accent)
-                        Text("确认残留 \(confirmedLeftovers.count) 项")
-                            .font(DesignSystem.Typography.bodyBold)
-                            .monospacedDigit()
-                            .foregroundStyle(DesignSystem.Colors.textPrimary)
-                    }
-
-                    Text("·").foregroundStyle(DesignSystem.Colors.textTertiary)
-
-                    HStack(spacing: 6) {
-                        Image(systemName: "questionmark.circle.fill")
-                            .font(DesignSystem.Typography.meta)
-                            .foregroundStyle(DesignSystem.Colors.warning)
-                        Text("疑似 \(suspectedLeftovers.count) 项")
-                            .font(DesignSystem.Typography.bodyMedium)
-                            .monospacedDigit()
-                            .foregroundStyle(DesignSystem.Colors.textSecondary)
-                    }
-
-                    Spacer()
-
-                    // 疑似项折叠开关（默认折叠）
-                    if !suspectedLeftovers.isEmpty {
-                        Button {
-                            isSuspectedExpanded.toggle()
-                        } label: {
-                            HStack(spacing: 4) {
-                                Text(isSuspectedExpanded ? "收起疑似项" : "展开疑似项 (\(suspectedLeftovers.count))")
-                                Image(systemName: isSuspectedExpanded ? "chevron.up" : "chevron.down")
-                            }
-                            .font(DesignSystem.Typography.meta)
-                            .foregroundStyle(DesignSystem.Colors.accent)
-                        }
-                        .buttonStyle(.plain)
+                    if !clis.isEmpty {
+                        softwareGroup(title: "命令行工具", systemImage: "terminal.fill", tint: EcosystemTheme.homebrew, items: clis)
                     }
                 }
                 .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
-                .padding(.vertical, DesignSystem.Spacing.s)
-                .background(DesignSystem.Colors.barBackground)
-                .overlay(alignment: .bottom) { DSHairline() }
+                .padding(.bottom, 24)
+            }
+        }
+    }
 
+    private func softwareGroup(title: String, systemImage: String, tint: Color, items: [InventoryItem]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            DSGroupHeader(title, count: items.count, systemImage: systemImage, tint: tint)
+            LazyVStack(spacing: 0) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    if index > 0 { DSHairline(leadingInset: 64) }
+                    CleanupSoftwareRow(
+                        item: item,
+                        unavailableReason: UninstallService.shared.resolveUninstallMethod(for: item).unavailableReason,
+                        isBusy: isProcessing,
+                        onUninstall: { selectedItemForUninstall = item }
+                    )
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.card, style: .continuous))
+            .dsCard()
+        }
+    }
+
+    // MARK: - 区块 B：发现的残留
+
+    @ViewBuilder
+    private var leftoversListView: some View {
+        if isScanningLeftovers {
+            loadingState(title: "正在扫描孤儿残留文件…")
+        } else if !isInventoryComplete {
+            // 库存不完整：无法判断谁「已卸载」，必须暂停残留判定
+            DSEmptyStateView(
+                style: .warning(systemImage: "exclamationmark.shield.fill"),
+                title: inventoryService.isLoading ? "正在核对软件库存…" : "软件库存不完整，已暂停残留清理",
+                subtitle: inventoryService.isLoading
+                    ? "库存核对完成后才会判定残留，避免把仍在使用的软件数据误判为残留。"
+                    : "部分来源未能读取，无法确认哪些软件已卸载。请重新扫描库存后再试。"
+            ) {
+                Button {
+                    Task { await inventoryService.refresh(); await scanLeftovers() }
+                } label: {
+                    Label("重新扫描", systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(DSCapsuleButtonStyle(kind: .secondary, compact: false))
+                .disabled(inventoryService.isLoading || isProcessing)
+                .padding(.top, 4)
+            }
+        } else if leftovers.isEmpty {
+            DSEmptyStateView(
+                style: .success(systemImage: "checkmark.shield.fill"),
+                title: "未发现孤儿残留文件",
+                subtitle: "规则库中暂未检测到已卸载软件遗留的无主配置或缓存"
+            )
+        } else {
+            VStack(spacing: 0) {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: DesignSystem.Spacing.l) {
-                        // 1. 确认残留分组（应用已卸载+名字强匹配，默认勾选安全项）
+                    VStack(alignment: .leading, spacing: 18) {
+                        leftoverOverviewCard
+
                         if !confirmedLeftovers.isEmpty {
-                            leftoverCategoryGroup(
-                                title: "确认残留（明确已卸载软件的日志与缓存，可安全清理）",
-                                category: .safe,
+                            leftoverGroup(
+                                title: "确认残留",
+                                subtitle: "软件已卸载且名称强匹配，日志与缓存默认勾选",
+                                systemImage: "checkmark.seal.fill",
+                                tint: DesignSystem.Colors.accent,
                                 items: confirmedLeftovers
                             )
                         }
 
-                        // 2. 疑似残留分组（默认折叠，包含配置偏好或待核验项，默认不勾选）
-                        if isSuspectedExpanded && !suspectedLeftovers.isEmpty {
-                            leftoverCategoryGroup(
-                                title: "疑似与待确认残留（含偏好配置或弱线索项，清理将丢失历史配置）",
-                                category: .caution,
-                                items: suspectedLeftovers
-                            )
+                        if !suspectedLeftovers.isEmpty {
+                            if isSuspectedExpanded {
+                                leftoverGroup(
+                                    title: "疑似与待确认",
+                                    subtitle: "含偏好配置或弱线索，清理将丢失历史配置，默认不勾选",
+                                    systemImage: "questionmark.circle.fill",
+                                    tint: DesignSystem.Colors.warning,
+                                    items: suspectedLeftovers
+                                )
+                            } else {
+                                suspectedCollapsedCard
+                            }
                         }
                     }
-                    .padding(DesignSystem.Spacing.contentHorizontal)
+                    .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
+                    .padding(.bottom, 24)
                 }
 
-                // 底部移除确认操作条
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("已选 \(selectedLeftoversCount) 项 · 共 \(ByteCountFormatter.string(fromByteCount: selectedLeftoversSize, countStyle: .file))")
-                            .font(DesignSystem.Typography.bodyBold)
-                            .monospacedDigit()
-                            .foregroundStyle(DesignSystem.Colors.textPrimary)
-
-                        Text("安全红线：所有清理一律移入废纸篓，可放回原处")
-                            .font(DesignSystem.Typography.meta)
-                            .foregroundStyle(DesignSystem.Colors.textTertiary)
-                    }
-
-                    Spacer()
-
-                    Button {
-                        showTrashConfirmAlert = true
-                    } label: {
-                        if isTrashingLeftovers {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else {
-                            Label("移入废纸篓", systemImage: "trash.fill")
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(DesignSystem.Colors.error)
-                    .disabled(isProcessing || isTrashingLeftovers || selectedLeftoversCount == 0)
-                }
-                .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
-                .padding(.vertical, 10)
-                .background(DesignSystem.Colors.barBackground)
-                .overlay(alignment: .top) { DSHairline() }
+                trashActionBar
             }
         }
     }
 
-    @ViewBuilder
-    private func leftoverCategoryGroup(
-        title: String,
-        category: LeftoverCategory,
-        items: [LeftoverItem]
-    ) -> some View {
-        VStack(alignment: .leading, spacing: DesignSystem.Spacing.s) {
-            HStack {
-                Text(title)
-                    .font(DesignSystem.Typography.meta.weight(.semibold))
-                    .foregroundStyle(category == .safe ? DesignSystem.Colors.accent : DesignSystem.Colors.warning)
+    private var leftoverOverviewCard: some View {
+        HStack(alignment: .center, spacing: 0) {
+            overviewMetric(value: "\(confirmedLeftovers.count)", label: "确认残留", tint: DesignSystem.Colors.accent)
+            metricDivider
+            overviewMetric(value: "\(suspectedLeftovers.count)", label: "疑似 / 待确认", tint: DesignSystem.Colors.warning)
+            metricDivider
+            overviewMetric(value: ByteCountFormatter.string(fromByteCount: totalLeftoversSize, countStyle: .file), label: "合计占用", tint: DesignSystem.Colors.textPrimary)
 
-                Spacer()
+            Spacer(minLength: 24)
 
-                Button(items.allSatisfy { $0.isSelected } ? "取消全选" : "全选") {
-                    let shouldSelect = !items.allSatisfy { $0.isSelected }
-                    for item in items {
-                        if let idx = leftovers.firstIndex(where: { $0.id == item.id }) {
-                            leftovers[idx].isSelected = shouldSelect
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
+            VStack(alignment: .trailing, spacing: 4) {
+                Label("只移入废纸篓，可随时还原", systemImage: "arrow.uturn.backward.circle")
+                    .font(DesignSystem.Typography.meta.weight(.medium))
+                    .foregroundStyle(DesignSystem.Colors.textSecondary)
+                Text("清理前会重新核对库存与文件变化")
+                    .font(DesignSystem.Typography.meta)
+                    .foregroundStyle(DesignSystem.Colors.textTertiary)
+            }
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 18)
+        .dsCard()
+    }
+
+    private func overviewMetric(value: String, label: String, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value)
+                .font(DesignSystem.Typography.metricMedium)
+                .monospacedDigit()
+                .foregroundStyle(tint)
+                .lineLimit(1)
+                .contentTransition(.numericText())
+            Text(label)
                 .font(DesignSystem.Typography.meta)
+                .foregroundStyle(DesignSystem.Colors.textSecondary)
+        }
+        .frame(minWidth: 64, alignment: .leading)
+    }
+
+    private var metricDivider: some View {
+        Rectangle()
+            .fill(DesignSystem.Colors.hairline)
+            .frame(width: 0.5, height: 32)
+            .padding(.horizontal, 18)
+    }
+
+    private var suspectedCollapsedCard: some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
+                isSuspectedExpanded = true
+            }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "questionmark.circle.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(DesignSystem.Colors.warning)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("另有 \(suspectedLeftovers.count) 项疑似残留已折叠")
+                        .font(DesignSystem.Typography.bodyMedium)
+                        .foregroundStyle(DesignSystem.Colors.textPrimary)
+                    Text("线索较弱或包含偏好配置，宁缺毋滥，默认不参与清理")
+                        .font(DesignSystem.Typography.meta)
+                        .foregroundStyle(DesignSystem.Colors.textSecondary)
+                }
+                Spacer(minLength: 8)
+                HStack(spacing: 4) {
+                    Text("展开查看")
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9, weight: .bold))
+                }
+                .font(DesignSystem.Typography.meta.weight(.semibold))
                 .foregroundStyle(DesignSystem.Colors.accent)
             }
-            .padding(.horizontal, DesignSystem.Spacing.xs)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .dsTintedCard(DesignSystem.Colors.warning)
+    }
 
-            VStack(spacing: DesignSystem.Spacing.rowSpacing) {
-                ForEach(items) { item in
-                    leftoverRow(item)
+    private func leftoverGroup(
+        title: String,
+        subtitle: String,
+        systemImage: String,
+        tint: Color,
+        items: [LeftoverItem]
+    ) -> some View {
+        let allSelected = items.allSatisfy { $0.isSelected }
+        let isSuspectedGroup = items.contains { $0.confidence != .confirmed }
+        return VStack(alignment: .leading, spacing: 0) {
+            DSGroupHeader(title, count: items.count, systemImage: systemImage, tint: tint) {
+                HStack(spacing: 12) {
+                    Text(subtitle)
+                        .font(DesignSystem.Typography.meta)
+                        .foregroundStyle(DesignSystem.Colors.textTertiary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    if isSuspectedGroup {
+                        Button("收起") {
+                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
+                                isSuspectedExpanded = false
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .font(DesignSystem.Typography.meta.weight(.semibold))
+                        .foregroundStyle(DesignSystem.Colors.textSecondary)
+                    }
+                    Button(allSelected ? "取消全选" : "全选") {
+                        setSelection(!allSelected, for: items)
+                    }
+                    .buttonStyle(.plain)
+                    .font(DesignSystem.Typography.meta.weight(.semibold))
+                    .foregroundStyle(DesignSystem.Colors.accent)
                 }
             }
-            .padding(6)
-            .background(
-                RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
-                    .fill(DesignSystem.Colors.cardBackground)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
-                    .strokeBorder(DesignSystem.Colors.hairline, lineWidth: 0.5)
-            )
+            VStack(spacing: 0) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    if index > 0 { DSHairline(leadingInset: 42) }
+                    CleanupLeftoverRow(
+                        item: item,
+                        confidenceColor: confidenceColor(item.confidence),
+                        isSelected: Binding(
+                            get: { item.isSelected },
+                            set: { newValue in
+                                if let idx = leftovers.firstIndex(where: { $0.id == item.id }) {
+                                    leftovers[idx].isSelected = newValue
+                                }
+                            }
+                        )
+                    )
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.card, style: .continuous))
+            .dsCard()
         }
+    }
+
+    private var trashActionBar: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("已选 \(selectedLeftoversCount) 项 · 共 \(ByteCountFormatter.string(fromByteCount: selectedLeftoversSize, countStyle: .file))")
+                    .font(DesignSystem.Typography.bodyBold)
+                    .monospacedDigit()
+                    .foregroundStyle(DesignSystem.Colors.textPrimary)
+                Text("安全红线：所有清理一律移入废纸篓，可放回原处")
+                    .font(DesignSystem.Typography.meta)
+                    .foregroundStyle(DesignSystem.Colors.textSecondary)
+            }
+
+            Spacer(minLength: 12)
+
+            Button {
+                showTrashConfirmAlert = true
+            } label: {
+                if isTrashingLeftovers {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.mini)
+                        Text("正在核对并清理…")
+                    }
+                } else {
+                    Label("移入废纸篓", systemImage: "trash")
+                }
+            }
+            .buttonStyle(DSCapsuleButtonStyle(kind: .destructive, compact: false))
+            .disabled(isProcessing || isTrashingLeftovers || selectedLeftoversCount == 0 || !isInventoryComplete)
+        }
+        .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
+        .padding(.vertical, 12)
+        .background(DesignSystem.Colors.card.opacity(0.92))
+        .overlay(alignment: .top) { DSHairline() }
+    }
+
+    // MARK: - 共用小部件
+
+    private func safetyNote(systemImage: String, text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: systemImage)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(DesignSystem.Colors.accent)
+            Text(text)
+                .font(DesignSystem.Typography.meta)
+                .foregroundStyle(DesignSystem.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .dsTintedCard(DesignSystem.Colors.accent, cornerRadius: 10)
+    }
+
+    private func loadingState(title: String) -> some View {
+        VStack(spacing: DesignSystem.Spacing.m) {
+            ProgressView()
+                .controlSize(.regular)
+            Text(title)
+                .font(DesignSystem.Typography.meta)
+                .foregroundStyle(DesignSystem.Colors.textSecondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func confidenceColor(_ confidence: LeftoverConfidence) -> Color {
         switch confidence {
-        case .confirmed:
-            return DesignSystem.Colors.accent
-        case .suspected:
-            return DesignSystem.Colors.warning
-        case .toConfirm:
-            return DesignSystem.Colors.textSecondary
+        case .confirmed: return DesignSystem.Colors.accent
+        case .suspected: return DesignSystem.Colors.warning
+        case .toConfirm: return DesignSystem.Colors.textSecondary
         }
     }
 
-    @ViewBuilder
-    private func leftoverRow(_ item: LeftoverItem) -> some View {
-        HStack(spacing: DesignSystem.Spacing.s) {
-            Toggle("", isOn: Binding(
-                get: { item.isSelected },
-                set: { newValue in
-                    if let idx = leftovers.firstIndex(where: { $0.id == item.id }) {
-                        leftovers[idx].isSelected = newValue
-                    }
-                }
-            ))
-            .toggleStyle(.checkbox)
-            .labelsHidden()
-
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(item.name)
-                        .font(DesignSystem.Typography.bodyMedium)
-                        .foregroundStyle(DesignSystem.Colors.textPrimary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-
-                    DSBadge(neutral: item.inferredAppName)
-                    DSBadge(item.confidence.rawValue, color: confidenceColor(item.confidence))
-                }
-
-                Text(item.path)
-                    .font(DesignSystem.Typography.version)
-                    .foregroundStyle(DesignSystem.Colors.textTertiary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-
-                if let reason = item.inferenceReason {
-                    HStack(spacing: 4) {
-                        Image(systemName: "info.circle")
-                            .font(.system(size: 10))
-                        Text(reason)
-                            .font(DesignSystem.Typography.meta)
-                    }
-                    .foregroundStyle(DesignSystem.Colors.textTertiary)
-                    .lineLimit(1)
-                }
+    private func setSelection(_ selected: Bool, for items: [LeftoverItem]) {
+        for item in items {
+            if let idx = leftovers.firstIndex(where: { $0.id == item.id }) {
+                leftovers[idx].isSelected = selected
             }
-
-            Spacer(minLength: 8)
-
-            Text(item.formattedSize)
-                .font(DesignSystem.Typography.version)
-                .monospacedDigit()
-                .foregroundStyle(DesignSystem.Colors.textSecondary)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
         }
-        .padding(.horizontal, DesignSystem.Spacing.s)
-        .padding(.vertical, 6)
-        .background(
-            RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
-                .fill(item.isSelected ? DesignSystem.Colors.accent.opacity(0.06) : Color.clear)
-        )
     }
 
-    // 扫描孤儿残留
+    // MARK: - 行为
+
+    /// 扫描孤儿残留（库存不完整时 InventoryService 会直接返回空集）
     private func scanLeftovers() async {
         if isProcessing { return }
         isProcessing = true
@@ -610,7 +569,7 @@ public struct CleanupView: View {
         leftovers = await inventoryService.leftovers()
     }
 
-    // 批量清理已选孤儿残留
+    /// 批量清理已选孤儿残留：先复核，复核通过才移入废纸篓
     private func trashSelectedLeftovers() {
         if isProcessing || isTrashingLeftovers { return }
         isProcessing = true
@@ -629,5 +588,153 @@ public struct CleanupView: View {
             isProcessing = false
             await scanLeftovers()
         }
+    }
+}
+
+// MARK: - 可卸载软件行
+
+private struct CleanupSoftwareRow: View {
+    let item: InventoryItem
+    let unavailableReason: String?
+    let isBusy: Bool
+    let onUninstall: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: DesignSystem.Spacing.m) {
+            AppIconView(
+                name: item.name,
+                softwareKind: item.kind,
+                sourceId: item.sourceId,
+                path: item.path,
+                size: DesignSystem.RowMetrics.iconSize
+            )
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.name)
+                    .font(DesignSystem.Typography.bodyMedium)
+                    .foregroundStyle(DesignSystem.Colors.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(EcosystemTheme.color(for: item.sourceId))
+                        .frame(width: DesignSystem.Spacing.dotSize, height: DesignSystem.Spacing.dotSize)
+                    Text(item.sourceDisplayName)
+                        .font(DesignSystem.Typography.meta)
+                        .foregroundStyle(DesignSystem.Colors.textSecondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                    Text("·")
+                        .font(DesignSystem.Typography.meta)
+                        .foregroundStyle(DesignSystem.Colors.textTertiary)
+                    Text(item.version)
+                        .font(DesignSystem.Typography.version)
+                        .foregroundStyle(DesignSystem.Colors.textSecondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                    if let reason = unavailableReason {
+                        Text("·")
+                            .font(DesignSystem.Typography.meta)
+                            .foregroundStyle(DesignSystem.Colors.textTertiary)
+                        Label(reason, systemImage: "lock.fill")
+                            .font(DesignSystem.Typography.meta)
+                            .foregroundStyle(DesignSystem.Colors.warning)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    } else if let path = item.path {
+                        Text("·")
+                            .font(DesignSystem.Typography.meta)
+                            .foregroundStyle(DesignSystem.Colors.textTertiary)
+                        Text(path)
+                            .font(DesignSystem.Typography.meta)
+                            .foregroundStyle(DesignSystem.Colors.textTertiary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+            }
+
+            Spacer(minLength: 8)
+
+            Button(action: onUninstall) {
+                Label("卸载", systemImage: "trash")
+            }
+            .buttonStyle(DSCapsuleButtonStyle(kind: .destructive))
+            .disabled(isBusy || unavailableReason != nil)
+            .help(unavailableReason ?? "查看卸载方案")
+            .accessibilityHint(unavailableReason ?? "打开卸载方案")
+        }
+        .padding(.horizontal, DesignSystem.RowMetrics.horizontalPadding)
+        .frame(height: DesignSystem.RowMetrics.rowHeight)
+        .background(isHovered ? DesignSystem.Colors.rowHoverBackground : Color.clear)
+        .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
+    }
+}
+
+// MARK: - 残留行
+
+private struct CleanupLeftoverRow: View {
+    let item: LeftoverItem
+    let confidenceColor: Color
+    @Binding var isSelected: Bool
+
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Toggle("", isOn: $isSelected)
+                .toggleStyle(.checkbox)
+                .labelsHidden()
+                .accessibilityLabel("选择 \(item.name)")
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(item.name)
+                        .font(DesignSystem.Typography.bodyMedium)
+                        .foregroundStyle(DesignSystem.Colors.textPrimary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    DSBadge(neutral: item.inferredAppName)
+                    DSBadge(item.confidence.rawValue, color: confidenceColor)
+                    DSBadge(neutral: item.category.rawValue)
+                }
+
+                Text(item.path)
+                    .font(DesignSystem.Typography.version)
+                    .foregroundStyle(DesignSystem.Colors.textTertiary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+
+                if let reason = item.inferenceReason {
+                    Label(reason, systemImage: "info.circle")
+                        .font(DesignSystem.Typography.meta)
+                        .foregroundStyle(DesignSystem.Colors.textSecondary)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer(minLength: 8)
+
+            Text(item.formattedSize)
+                .font(DesignSystem.Typography.versionMedium)
+                .monospacedDigit()
+                .foregroundStyle(isSelected ? DesignSystem.Colors.textPrimary : DesignSystem.Colors.textSecondary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .padding(.horizontal, DesignSystem.RowMetrics.horizontalPadding)
+        .padding(.vertical, 10)
+        .background(
+            isSelected
+                ? DesignSystem.Colors.rowSelectedBackground.opacity(0.55)
+                : (isHovered ? DesignSystem.Colors.rowHoverBackground : Color.clear)
+        )
+        .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
     }
 }

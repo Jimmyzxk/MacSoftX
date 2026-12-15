@@ -22,8 +22,14 @@ public enum SortOrder: String, CaseIterable, Identifiable {
     public var id: String { rawValue }
 }
 
-/// 主窗视图（侧栏任务导向重设计：状态卡 + 任务分组 + 来源快捷过滤区；单列主列表区，详情浮窗居中弹出）
-/// 严格遵循 docs/08-design-spec.md、docs/09-art-direction.md 与 docs/10-branding-sidebar.md
+/// 主窗：三栏「侧栏 · 内容画布 · 检查器」
+///
+/// 旧版依赖 NavigationSplitView + NSToolbar：侧栏被锁死不可折叠、还要延迟从 NSToolbar
+/// 里摘掉折叠按钮。新版改为自绘三栏：
+/// - 侧栏：系统 sidebar 材质 + 中性着色层（不再是不透明蓝绿渐变），顶部是交通灯区与品牌、
+///   一张诚实的扫描状态卡，下面是 System Settings 风格的彩色小图标导航；
+/// - 内容：标题栏隐藏后，页面标题、搜索、排序、扫描直接放进画布顶部，标题即导航；
+/// - 检查器：点击任一行在右侧滑出详情，不再弹出独立浮窗遮挡主窗。
 public struct CockpitView: View {
     @ObservedObject public var appState: AppState
     @StateObject private var inventoryService: InventoryService
@@ -33,18 +39,13 @@ public struct CockpitView: View {
     @State private var categoryFilter: CategoryFilter = .all
     @State private var sortOrder: SortOrder = .source
 
-    // 选中态单选模型（单击仅高亮，双击/详情呼出单例小浮窗）
     @State private var selectedScanItemId: String? = nil
     @State private var selectedInventoryItemId: String? = nil
     @State private var selectedSourceFilter: String? = nil
     @State private var showOnlyManualInstall: Bool = false
-    @State private var isSettingsHovered: Bool = false
-    // 侧栏列可见性锁死（侧栏为产品核心导航，不可折叠，防止收起后主窗白页，docs/10）
-    @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
     @FocusState private var isSearchFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.openWindow) private var openWindow
 
     public init(appState: AppState, inventoryService: InventoryService? = nil) {
@@ -52,221 +53,133 @@ public struct CockpitView: View {
         self._inventoryService = StateObject(wrappedValue: inventoryService ?? InventoryService())
     }
 
-    /// 各 Tab 独立的加载态隔离，防止互相干扰
+    /// 仅供离屏预览 / 截图注入初始页
+    init(appState: AppState, inventoryService: InventoryService, initialTab: NavigationTab) {
+        self.appState = appState
+        self._inventoryService = StateObject(wrappedValue: inventoryService)
+        self._selectedTab = State(initialValue: initialTab)
+    }
+
     private var isLoading: Bool {
         switch selectedTab {
-        case .scan:
-            return appState.isLoading
-        case .allSoftware:
-            return inventoryService.isLoading
-        case .cleanup:
-            return false
-        case .ignored:
-            return false
+        case .scan: return appState.isLoading
+        case .allSoftware: return inventoryService.isLoading
+        case .cleanup, .ignored: return false
         }
     }
 
-    private var activeProvidersCount: Int {
-        let set = Set(appState.items.map { $0.providerId })
-        return max(set.count, appState.providers.count)
-    }
+    private var isInspectorVisible: Bool { appState.pendingDetail != nil }
 
-    private var activeSources: [String] {
-        let itemsSources = Set(appState.items.map { $0.providerId })
-        if !itemsSources.isEmpty {
-            return Array(itemsSources).sorted()
-        }
-        return Array(Set(appState.providers.map { $0.id })).sorted()
-    }
+    // MARK: - 过滤结果（键盘导航与跨页提示共用）
 
-    /// 侧栏已启用源统计（按 sourceDisplayName 聚合；降级为快捷过滤区，docs/10 §2）
-    private var sourceStatsList: [(sourceId: String, name: String, count: Int)] {
-        let managed = inventoryService.items.filter { $0.status == .managed }
-        if !managed.isEmpty {
-            let grouped = Dictionary(grouping: managed, by: { $0.sourceDisplayName })
-            return grouped.map { (sourceId: $0.value.first?.sourceId ?? $0.key, name: $0.key, count: $0.value.count) }
-                .sorted { first, second in
-                    if first.count != second.count {
-                        return first.count > second.count
-                    }
-                    return first.name < second.name
-                }
-        } else {
-            // 当清单正在后台扫描时，优先使用已启用的 providers 显示骨架项
-            return appState.providers.map { provider in
-                (sourceId: provider.id, name: provider.displayName, count: 0)
-            }
-        }
-    }
-
-    /// 过滤后的待更新项列表（用于键盘导航移动选中）
     private var filteredScanItems: [UpdateItem] {
-        appState.items.filter { item in
-            let matchesCategory: Bool
-            switch categoryFilter {
-            case .all: matchesCategory = true
-            case .app: matchesCategory = (item.kind == .cask || item.kind == .mas || item.kind == .app)
-            case .cli: matchesCategory = (item.kind == .formula || item.kind == .cli)
-            }
-            let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !q.isEmpty else { return matchesCategory }
-            let sourceDisplay = EcosystemTheme.displayName(for: item.providerId)
-            let matchesSearch = item.name.localizedCaseInsensitiveContains(q) ||
-                item.providerId.localizedCaseInsensitiveContains(q) ||
-                sourceDisplay.localizedCaseInsensitiveContains(q) ||
-                (item.externalId?.localizedCaseInsensitiveContains(q) ?? false)
-            return matchesCategory && matchesSearch
-        }
-        .sorted { first, second in
-            switch sortOrder {
-            case .name: return first.name.localizedStandardCompare(second.name) == .orderedAscending
-            case .source:
-                if first.providerId != second.providerId { return first.providerId < second.providerId }
-                return first.name.localizedStandardCompare(second.name) == .orderedAscending
-            case .version: return (first.latestVersion ?? "") > (second.latestVersion ?? "")
-            }
-        }
+        ScanListView.filter(appState.items, searchText: searchText, category: categoryFilter, sort: sortOrder)
     }
 
-    /// 过滤后的全部软件列表（用于键盘导航移动选中）
     private var filteredInventoryItems: [InventoryItem] {
-        inventoryService.items.filter { item in
-            let matchesCategory: Bool
-            switch categoryFilter {
-            case .all: matchesCategory = true
-            case .app: matchesCategory = (item.kind == .app)
-            case .cli: matchesCategory = (item.kind == .cli)
-            }
-            let matchesUnmanaged = !showOnlyManualInstall || (item.status == .unmanaged)
-            let matchesSource: Bool
-            if let filter = selectedSourceFilter {
-                matchesSource = (item.sourceDisplayName == filter || item.sourceId == filter)
-            } else {
-                matchesSource = true
-            }
-            let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !q.isEmpty else { return matchesCategory && matchesUnmanaged && matchesSource }
-            let matchesSearch = item.name.localizedCaseInsensitiveContains(q) ||
-                item.sourceDisplayName.localizedCaseInsensitiveContains(q) ||
-                item.version.localizedCaseInsensitiveContains(q) ||
-                (item.path?.localizedCaseInsensitiveContains(q) ?? false)
-            return matchesCategory && matchesUnmanaged && matchesSource && matchesSearch
-        }
-        .sorted { first, second in
-            switch sortOrder {
-            case .name: return first.name.localizedStandardCompare(second.name) == .orderedAscending
-            case .source:
-                if first.sourceDisplayName != second.sourceDisplayName { return first.sourceDisplayName < second.sourceDisplayName }
-                return first.name.localizedStandardCompare(second.name) == .orderedAscending
-            case .version: return first.version.localizedStandardCompare(second.version) == .orderedDescending
-            }
-        }
+        AllSoftwareView.filter(
+            inventoryService.items,
+            searchText: searchText,
+            category: categoryFilter,
+            sort: sortOrder,
+            source: selectedSourceFilter,
+            onlyUnmanaged: showOnlyManualInstall
+        )
     }
 
-    /// 键盘 ↑↓ 移动选中项逻辑
+    private var allSoftwareSearchMatchCount: Int {
+        guard !searchText.isEmpty else { return 0 }
+        return AllSoftwareView.filter(inventoryService.items, searchText: searchText, category: .all, sort: .name, source: nil, onlyUnmanaged: false).count
+    }
+
+    private var scanSearchMatchCount: Int {
+        guard !searchText.isEmpty else { return 0 }
+        return ScanListView.filter(appState.items, searchText: searchText, category: .all, sort: .name).count
+    }
+
     private func moveSelection(delta: Int) {
         guard !isSearchFocused else { return }
-
         if selectedTab == .scan {
             let list = filteredScanItems
             guard !list.isEmpty else { return }
+            let next: UpdateItem
             if let currentId = selectedScanItemId, let idx = list.firstIndex(where: { $0.id == currentId }) {
-                let newIdx = min(max(0, idx + delta), list.count - 1)
-                selectedScanItemId = list[newIdx].id
+                next = list[min(max(0, idx + delta), list.count - 1)]
             } else {
-                selectedScanItemId = (delta > 0) ? list.first?.id : list.last?.id
+                next = delta > 0 ? list[0] : list[list.count - 1]
             }
+            selectedScanItemId = next.id
+            if isInspectorVisible { appState.pendingDetail = .scan(item: next) }
         } else if selectedTab == .allSoftware {
             let list = filteredInventoryItems
             guard !list.isEmpty else { return }
+            let next: InventoryItem
             if let currentId = selectedInventoryItemId, let idx = list.firstIndex(where: { $0.id == currentId }) {
-                let newIdx = min(max(0, idx + delta), list.count - 1)
-                selectedInventoryItemId = list[newIdx].id
+                next = list[min(max(0, idx + delta), list.count - 1)]
             } else {
-                selectedInventoryItemId = (delta > 0) ? list.first?.id : list.last?.id
+                next = delta > 0 ? list[0] : list[list.count - 1]
             }
+            selectedInventoryItemId = next.id
+            if isInspectorVisible { appState.pendingDetail = .inventory(item: next) }
         }
     }
 
-    /// 全部软件中符合搜索条件的匹配数
-    private var allSoftwareSearchMatchCount: Int {
-        guard !searchText.isEmpty else { return 0 }
-        return inventoryService.items.filter { item in
-            let q = searchText
-            return item.name.localizedCaseInsensitiveContains(q) ||
-                item.sourceDisplayName.localizedCaseInsensitiveContains(q) ||
-                item.version.localizedCaseInsensitiveContains(q) ||
-                (item.path?.localizedCaseInsensitiveContains(q) ?? false) ||
-                (item.kind == .app && ("应用".localizedCaseInsensitiveContains(q) || "app".localizedCaseInsensitiveContains(q))) ||
-                (item.kind == .cli && ("命令行".localizedCaseInsensitiveContains(q) || "cli".localizedCaseInsensitiveContains(q)))
-        }.count
+    private func select(_ tab: NavigationTab, source: String? = nil, manual: Bool = false) {
+        selectedTab = tab
+        selectedSourceFilter = source
+        showOnlyManualInstall = manual
+        if tab == .allSoftware {
+            Task { await inventoryService.ensureLoaded() }
+        }
     }
 
-    /// 扫描待更新软件中符合搜索条件的匹配数
-    private var scanSearchMatchCount: Int {
-        guard !searchText.isEmpty else { return 0 }
-        return appState.items.filter { item in
-            let q = searchText
-            return item.name.localizedCaseInsensitiveContains(q) ||
-                item.providerId.localizedCaseInsensitiveContains(q) ||
-                EcosystemTheme.displayName(for: item.providerId).localizedCaseInsensitiveContains(q) ||
-                (item.externalId?.localizedCaseInsensitiveContains(q) ?? false) ||
-                ((item.kind == .app || item.kind == .cask || item.kind == .mas) && ("应用".localizedCaseInsensitiveContains(q) || "app".localizedCaseInsensitiveContains(q))) ||
-                ((item.kind == .formula || item.kind == .cli) && ("命令行".localizedCaseInsensitiveContains(q) || "cli".localizedCaseInsensitiveContains(q)))
-        }.count
+    private func closeInspector() {
+        withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.88)) {
+            appState.pendingDetail = nil
+        }
     }
 
     public var body: some View {
-        NavigationSplitView(columnVisibility: $columnVisibility) {
-            // MARK: - 侧栏（宽 200pt，系统侧栏材质，docs/09 §3 & docs/10 §2）
+        HStack(spacing: 0) {
             sidebarPane
-                .navigationSplitViewColumnWidth(min: 200, ideal: 200, max: 200)
-        } detail: {
-            // MARK: - 单列主列表区（回归单列，无检查器尾栏）
-            middleListPane
-        }
-        .navigationTitle("")
-        .toolbar(removing: .sidebarToggle)
-        .frame(minWidth: 880, minHeight: 520)
-        .background {
-            shortcutsOverlay
-        }
-        .background {
-            WindowAccessor { window in
-                // 标题仅用于 WindowManager 防多开匹配（见 openOrFocusMainWindow 的标题白名单），
-                // 视觉上隐藏——品牌展示已由工具栏 Slogan 与侧栏品牌头承担，再显示标题就是第三次重复。
-                window.title = "最好用的 Mac 软件管理工具"
-                window.titleVisibility = .hidden
-                window.titlebarAppearsTransparent = true
 
-                // 移除侧栏折叠按钮：columnVisibility 被锁死在 .all（见下方 onChange），
-                // 该按钮点了也没反应，留着只会让人以为界面坏了（用户 2026-09-28 反馈）。
-                // .toolbar(removing: .sidebarToggle) 在 macOS 26 下不生效，只能从 NSToolbar 摘；
-                // 工具栏晚于窗口创建，故立即 + 延迟各清一次。
-                WindowManager.removeSidebarToggle(from: window)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-                    WindowManager.removeSidebarToggle(from: window)
-                    }
+            contentPane
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            if let payload = appState.pendingDetail {
+                SoftwareInspectorView(
+                    appState: appState,
+                    inventoryService: inventoryService,
+                    payload: payload,
+                    onClose: closeInspector
+                )
+                .frame(width: DesignSystem.Spacing.inspectorWidth)
+                .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
-        .onAppear {
-            columnVisibility = .all
-        }
-        .onChange(of: columnVisibility) { _, newVisibility in
-            // 锁死侧栏全部可见：任何路径尝试折叠侧栏均强制恢复 .all
-            if newVisibility != .all {
-                columnVisibility = .all
+        .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.88), value: isInspectorVisible)
+        .background(DesignSystem.Colors.canvas)
+        .ignoresSafeArea(.container, edges: .top)
+        .frame(minWidth: 980, minHeight: 600)
+        .background { shortcutsOverlay }
+        .background {
+            WindowAccessor { window in
+                // 标题只用于 WindowManager 防多开匹配；标题栏本身隐藏，品牌由侧栏承担
+                window.title = "Macsoft X"
+                window.titleVisibility = .hidden
+                window.titlebarAppearsTransparent = true
+                window.styleMask.insert(.fullSizeContentView)
+                window.isMovableByWindowBackground = false
             }
         }
         .onChange(of: selectedTab) { _, newTab in
+            // 切页时收起检查器，避免右侧仍显示上一页的对象
+            appState.pendingDetail = nil
             if newTab == .allSoftware {
-                Task {
-                    await inventoryService.ensureLoaded()
-                }
+                Task { await inventoryService.ensureLoaded() }
             }
         }
         .task {
-            // 启动时在后台静默加载一次 inventory 数据，让侧栏源统计与资料库计数实时就绪
             await inventoryService.ensureLoaded()
         }
         .alert("有更新正在进行", isPresented: $appState.pendingQuitConfirmation) {
@@ -279,304 +192,171 @@ public struct CockpitView: View {
         }
     }
 
-    // MARK: - 侧栏静态缓存渐变（参考端点 #2A5F8F → #1E7A6F 中低饱和蓝绿，饱和度降低 35%，视疲劳修复）
-    private static let sidebarGradientDark = LinearGradient(
-        colors: [
-            Color(red: 0x1E / 255.0, green: 0x3E / 255.0, blue: 0x5C / 255.0).opacity(0.85),
-            Color(red: 0x14 / 255.0, green: 0x4E / 255.0, blue: 0x46 / 255.0).opacity(0.85)
-        ],
-        startPoint: .topLeading,
-        endPoint: .bottomTrailing
-    )
+    // MARK: - 侧栏
 
-    private static let sidebarGradientLight = LinearGradient(
-        colors: [
-            Color(red: 0x2A / 255.0, green: 0x5F / 255.0, blue: 0x8F / 255.0).opacity(0.92),
-            Color(red: 0x1E / 255.0, green: 0x7A / 255.0, blue: 0x6F / 255.0).opacity(0.92)
-        ],
-        startPoint: .topLeading,
-        endPoint: .bottomTrailing
-    )
-
-    private var sidebarGradient: LinearGradient {
-        colorScheme == .dark ? Self.sidebarGradientDark : Self.sidebarGradientLight
-    }
-
-    // MARK: - 工具栏 Slogan 字标（与搜索框同排）
-    private var toolbarSlogan: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 3.5) {
-            Text("最好用的")
-                .font(DesignSystem.Typography.meta)
-                .foregroundStyle(DesignSystem.Colors.textSecondary)
-                .tracking(-0.2)
-
-            Text("Mac")
-                .font(.system(size: 13, weight: .heavy))
-                .foregroundStyle(
-                    LinearGradient(
-                        colors: [
-                            Color(red: 0.05, green: 0.52, blue: 1.00),
-                            Color(red: 0.00, green: 0.85, blue: 0.72)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .tracking(-0.4)
-
-            Text("软件管理工具")
-                .font(DesignSystem.Typography.headline)
-                .foregroundStyle(DesignSystem.Colors.textPrimary)
-                .tracking(-0.2)
-        }
-        .fixedSize()
-        .padding(.leading, 4)
-    }
-
-    // MARK: - 侧栏顶部品牌头（与右侧工具栏同高，保证两侧列表起点对齐）
-    // 迭代 2.15 曾把品牌块移到底部并居中，结果是侧栏顶部留出一大片空白渐变，看起来像渲染缺失。
-    // 现移回顶部：既填满顶部，又与右侧 Slogan 条等高，两个区域的第一个列表项自然对齐。
-    private var sidebarBrandHeader: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 9) {
-                BrandMarkView(size: 28, style: .colorful)
-                    .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.30 : 0.16), radius: 3, x: 0, y: 1)
-
-                HStack(spacing: 0) {
-                    Text("Macsoft")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Color.white)
-                        .tracking(-0.4)
-
-                    Text("X")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 0.35, green: 0.75, blue: 1.00),
-                                    Color(red: 0.00, green: 0.96, blue: 0.83)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .tracking(-0.4)
-                }
-
-                Spacer()
-            }
-            .padding(.horizontal, 16)
-            .frame(height: 40)
-        }
-    }
-
-    // MARK: - 侧栏底部设置行（最底一行，设置入口永远最后，图标与主导航 18pt 槽位对齐）
-    private var sidebarFooter: some View {
-        VStack(spacing: 0) {
-            Rectangle()
-                .fill(Color.white.opacity(0.10))
-                .frame(height: 0.5)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 6)
-
-            Button {
-                WindowManager.openOrFocusSettingsWindow(openWindow: openWindow)
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "gearshape")
-                        .font(.system(size: 14))
-                        .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.72) : Color.white.opacity(0.86))
-                        .frame(width: 18, height: 18)
-
-                    Text("设置")
-                        .font(DesignSystem.Typography.body.weight(colorScheme == .dark ? .regular : .medium))
-                        .foregroundStyle(Color.white.opacity(0.92))
-                        .lineLimit(1)
-
-                    Spacer()
-
-                    Text(AppVersion.display)
-                        .font(DesignSystem.Typography.version)
-                        .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.48) : Color.white.opacity(0.68))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .background(
-                    RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
-                        .fill(isSettingsHovered ? (colorScheme == .dark ? Color.white.opacity(0.10) : Color.white.opacity(0.14)) : Color.clear)
-                )
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .onHover { hovering in
-                isSettingsHovered = hovering
-            }
-            .help("打开设置 (⌘,)")
-            .accessibilityLabel("打开设置")
-            .padding(.horizontal, 8)
-            .padding(.bottom, 8)
-        }
-    }
-
-    // MARK: - 侧栏 v3：品牌头 + 导航项 + 来源紧凑列表 + 底部设置（docs/10 §2 & 迭代 2.10）
     private var sidebarPane: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // 顶部品牌头（原底部品牌块，见 sidebarBrandHeader 注释）
-            sidebarBrandHeader
+            // 交通灯区（标题栏已隐藏，此处保留拖拽热区）
+            Color.clear
+                .frame(height: 38)
+                .contentShape(Rectangle())
+                .gesture(WindowDragGesture())
 
-            // 导航项与来源列表（ScrollView 自然填满剩余高度，不再用 Spacer 撑开）
-            ScrollView {
-                VStack(alignment: .leading, spacing: 4) {
-                    // ⟳ 待更新
-                    SidebarRow(
-                        title: "待更新",
-                        icon: "arrow.triangle.2.circlepath",
-                        isSelected: selectedTab == .scan,
-                        badgeCount: appState.remainingCount > 0 ? appState.remainingCount : nil,
-                        isDimmed: false
-                    ) {
-                        selectedTab = .scan
-                        selectedSourceFilter = nil
-                        showOnlyManualInstall = false
-                    }
-
-                    // ▤ 全部软件
-                    SidebarRow(
-                        title: "全部软件",
-                        icon: "square.grid.2x2",
-                        isSelected: selectedTab == .allSoftware && selectedSourceFilter == nil && !showOnlyManualInstall,
-                        badgeCount: inventoryService.items.count > 0 ? inventoryService.items.count : nil,
-                        isDimmed: false
-                    ) {
-                        selectedTab = .allSoftware
-                        selectedSourceFilter = nil
-                        showOnlyManualInstall = false
-                        Task {
-                            await inventoryService.ensureLoaded()
-                        }
-                    }
-
-                    // ○ 手动安装
-                    SidebarRow(
-                        title: "手动安装",
-                        icon: "circle",
-                        isSelected: selectedTab == .allSoftware && showOnlyManualInstall,
-                        badgeCount: inventoryService.orphanCount > 0 ? inventoryService.orphanCount : nil,
-                        isDimmed: false
-                    ) {
-                        selectedTab = .allSoftware
-                        selectedSourceFilter = nil
-                        showOnlyManualInstall = true
-                        Task {
-                            await inventoryService.ensureLoaded()
-                        }
-                    }
-
-                    // ⌫ 清理（迭代 4 清理模块 v1）
-                    SidebarRow(
-                        title: "清理",
-                        icon: "trash",
-                        isSelected: selectedTab == .cleanup,
-                        badgeCount: nil,
-                        isDimmed: false
-                    ) {
-                        selectedTab = .cleanup
-                        selectedSourceFilter = nil
-                        showOnlyManualInstall = false
-                    }
-
-                    // ⊘ 已忽略
-                    SidebarRow(
-                        title: "已忽略",
-                        icon: "slash.circle",
-                        isSelected: selectedTab == .ignored,
-                        badgeCount: appState.ignoreRules.count > 0 ? appState.ignoreRules.count : nil,
-                        isDimmed: false
-                    ) {
-                        selectedTab = .ignored
-                    }
-
-                    // 来源分组：与上方主导航 16pt 基准线严格对齐（外 8pt + 内 8pt）
-                    if !sourceStatsList.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Rectangle()
-                                .fill(Color.white.opacity(0.12))
-                                .frame(height: 0.5)
-                                .padding(.horizontal, 8)
-
-                            Text("来源")
-                                .font(DesignSystem.Typography.meta.weight(.medium))
-                                .foregroundStyle(Color.white.opacity(0.62))
-                                .padding(.horizontal, 8)
-                        }
-                        .padding(.top, 14)
-                        .padding(.bottom, 2)
-
-                        ForEach(sourceStatsList, id: \.name) { src in
-                            SidebarRow(
-                                title: src.name,
-                                dotColor: EcosystemTheme.color(for: src.sourceId),
-                                isSelected: selectedTab == .allSoftware && selectedSourceFilter == src.name && !showOnlyManualInstall,
-                                badgeCount: src.count > 0 ? src.count : nil,
-                                isDimmed: false,
-                                compact: true
-                            ) {
-                                if selectedTab == .allSoftware && selectedSourceFilter == src.name && !showOnlyManualInstall {
-                                    // 再次点击取消过滤
-                                    selectedSourceFilter = nil
-                                } else {
-                                    selectedTab = .allSoftware
-                                    selectedSourceFilter = src.name
-                                    showOnlyManualInstall = false
-                                    Task {
-                                        await inventoryService.ensureLoaded()
-                                    }
-                                }
-                            }
-                        }
-                    }
+            HStack(spacing: 10) {
+                BrandAppIconView(size: 30)
+                VStack(alignment: .leading, spacing: 1) {
+                    BrandWordmark(fontSize: 14)
+                    Text("软件更新中心")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(DesignSystem.Colors.textTertiary)
                 }
-                .padding(.horizontal, 8)
-                .padding(.top, 10)
-                .padding(.bottom, 8)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 14)
+
+            SidebarStatusCard(appState: appState) {
+                select(.scan)
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 14)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    SidebarSectionLabel("资料库")
+
+                    SidebarNavRow(
+                        title: "待更新",
+                        symbol: "arrow.down",
+                        tint: Color.accentColor,
+                        isSelected: selectedTab == .scan,
+                        count: appState.remainingCount,
+                        emphasizeCount: true
+                    ) { select(.scan) }
+
+                    SidebarNavRow(
+                        title: "全部软件",
+                        symbol: "square.grid.2x2.fill",
+                        tint: Color(red: 0.36, green: 0.40, blue: 0.92),
+                        isSelected: selectedTab == .allSoftware && !showOnlyManualInstall,
+                        count: inventoryService.items.count
+                    ) { select(.allSoftware) }
+
+                    SidebarNavRow(
+                        title: "手动安装",
+                        symbol: "hand.point.up.left.fill",
+                        tint: Color(red: 0.47, green: 0.55, blue: 0.64),
+                        isSelected: selectedTab == .allSoftware && showOnlyManualInstall,
+                        count: inventoryService.orphanCount
+                    ) { select(.allSoftware, manual: true) }
+
+                    SidebarSectionLabel("维护")
+                        .padding(.top, 12)
+
+                    SidebarNavRow(
+                        title: "卸载与清理",
+                        symbol: "trash.fill",
+                        tint: Color(red: 0.95, green: 0.33, blue: 0.40),
+                        isSelected: selectedTab == .cleanup,
+                        count: nil
+                    ) { select(.cleanup) }
+
+                    SidebarNavRow(
+                        title: "已忽略",
+                        symbol: "eye.slash.fill",
+                        tint: Color(red: 0.56, green: 0.56, blue: 0.60),
+                        isSelected: selectedTab == .ignored,
+                        count: appState.ignoreRules.count
+                    ) { select(.ignored) }
+                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 10)
             }
             .scrollIndicators(.hidden)
 
-            // 底部只保留设置行（品牌块已上移至顶部）
             sidebarFooter
         }
-        .frame(width: 200)
+        .frame(width: DesignSystem.Spacing.sidebarWidth)
         .frame(maxHeight: .infinity)
-        .background(
-            Rectangle()
-                .fill(.ultraThinMaterial)
-                .overlay(sidebarGradient)
-        )
+        .background(SidebarBackground())
+        .overlay(alignment: .trailing) {
+            Rectangle().fill(DesignSystem.Colors.hairline).frame(width: 0.5)
+        }
     }
 
-    // MARK: - 中间列表区与底部状态栏
-    private var middleListPane: some View {
+    private var sidebarFooter: some View {
         VStack(spacing: 0) {
-            // 页头 Slogan 位于工具栏（见 toolbarSlogan），此处不再占一行
+            DSHairline()
+                .padding(.horizontal, 14)
+            HStack(spacing: 8) {
+                SidebarFooterButton(title: "设置", symbol: "gearshape") {
+                    WindowManager.openOrFocusSettingsWindow(openWindow: openWindow)
+                }
+                .help("打开设置 (⌘,)")
 
-            // 跨页全局检索跳转提示条（当另一页有更多匹配时）
+                Spacer(minLength: 4)
+
+                Text(AppVersion.display)
+                    .font(DesignSystem.Typography.version)
+                    .foregroundStyle(DesignSystem.Colors.textTertiary)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+        }
+    }
+
+    // MARK: - 内容画布
+
+    private var pageTitle: String {
+        switch selectedTab {
+        case .scan: return "待更新"
+        case .allSoftware:
+            if showOnlyManualInstall { return "手动安装" }
+            if let source = selectedSourceFilter { return source }
+            return "全部软件"
+        case .cleanup: return "卸载与清理"
+        case .ignored: return "已忽略"
+        }
+    }
+
+    private var pageSubtitle: String {
+        switch selectedTab {
+        case .scan:
+            if appState.isLoading {
+                let n = appState.scanningProviders.count
+                return n > 0 ? "正在检查 \(n) 个来源…" : "正在扫描…"
+            }
+            if let last = appState.lastScanDate {
+                return "上次扫描 \(last.formatted(date: .omitted, time: .shortened)) · \(appState.providers.count) 个来源"
+            }
+            return "尚未扫描"
+        case .allSoftware:
+            if inventoryService.isLoading { return "正在整理软件清单…" }
+            if showOnlyManualInstall {
+                return "不经包管理器安装的应用，由应用自身负责更新"
+            }
+            return "\(inventoryService.appCount) 个应用 · \(inventoryService.cliCount) 个命令行工具 · 覆盖 \(inventoryService.coveredSourcesCount) 个来源"
+        case .cleanup:
+            return "所有删除一律移入废纸篓，随时可以放回原处"
+        case .ignored:
+            return appState.ignoreRules.isEmpty ? "被忽略的更新会出现在这里" : "\(appState.ignoreRules.count) 条忽略规则"
+        }
+    }
+
+    private var contentPane: some View {
+        VStack(spacing: 0) {
+            pageHeader
+
             if !searchText.isEmpty {
                 if selectedTab == .scan && allSoftwareSearchMatchCount > scanSearchMatchCount {
-                    crossPageJumpBanner(
-                        title: "在全部软件中查找 \(allSoftwareSearchMatchCount) 项",
-                        targetTab: .allSoftware
-                    )
+                    crossPageJumpBanner(title: "全部软件中有 \(allSoftwareSearchMatchCount) 项匹配「\(searchText)」", targetTab: .allSoftware)
                 } else if selectedTab == .allSoftware && scanSearchMatchCount > allSoftwareSearchMatchCount {
-                    crossPageJumpBanner(
-                        title: "在待更新中查找 \(scanSearchMatchCount) 项",
-                        targetTab: .scan
-                    )
+                    crossPageJumpBanner(title: "待更新中有 \(scanSearchMatchCount) 项匹配「\(searchText)」", targetTab: .scan)
                 }
             }
 
-            // 主展示列表
             Group {
                 switch selectedTab {
                 case .scan:
@@ -600,452 +380,490 @@ public struct CockpitView: View {
                         onlyShowUnmanaged: $showOnlyManualInstall
                     )
                 case .cleanup:
-                    CleanupView(
-                        appState: appState,
-                        inventoryService: inventoryService
-                    )
+                    CleanupView(appState: appState, inventoryService: inventoryService)
                 case .ignored:
                     ignoredRulesView
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            // 底部状态栏
             bottomStatusBar
         }
-        .toolbar {
-            // Slogan 字标：工具栏最左（用户要求与搜索栏同排，省下内容区一整行）
-            ToolbarItem(placement: .navigation) {
-                toolbarSlogan
+    }
+
+    private var pageHeader: some View {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(pageTitle)
+                    .font(DesignSystem.Typography.largeTitle)
+                    .foregroundStyle(DesignSystem.Colors.textPrimary)
+                    .lineLimit(1)
+                Text(pageSubtitle)
+                    .font(DesignSystem.Typography.meta)
+                    .foregroundStyle(DesignSystem.Colors.textSecondary)
+                    .monospacedDigit()
+                    .lineLimit(1)
             }
 
-            // 弹性空格把后续控件顶到工具栏尾部（靠右）。
-            // 实测本窗口在 macOS 26 下，单靠 ToolbarItemPlacement(.primaryAction) 不会右对齐，
-            // 必须显式插入弹性空格；ToolbarSpacer 是 macOS 26 起的官方 API，低版本自动降级。
-            if #available(macOS 26.0, *) {
-                ToolbarSpacer(.flexible)
-            }
+            Spacer(minLength: 16)
 
-            // 搜索框（支持 ⌘F 聚焦）
-            ToolbarItemGroup(placement: .primaryAction) {
-                HStack(spacing: DesignSystem.Spacing.xs) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(isSearchFocused ? DesignSystem.Colors.accent : DesignSystem.Colors.textSecondary)
-                        .font(DesignSystem.Typography.meta)
-                        .frame(width: 14, height: 14)
+            if selectedTab == .scan || selectedTab == .allSoftware {
+                DSSearchField(placeholder: "搜索名称、来源或路径", text: $searchText, width: 220, focus: $isSearchFocused)
+                    .help("搜索 (⌘F)")
 
-                    TextField("搜索软件名称或来源", text: $searchText)
-                        .focused($isSearchFocused)
-                        .textFieldStyle(.plain)
-                        .font(DesignSystem.Typography.body)
-                        .frame(width: 164)
-
-                    if !searchText.isEmpty {
-                        Button {
-                            searchText = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(DesignSystem.Colors.textSecondary)
-                                .font(DesignSystem.Typography.meta)
-                                .frame(width: 14, height: 14)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("清除搜索")
-                    }
-                }
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4)
-                .background(
-                    RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
-                        .fill(DesignSystem.Colors.subtleFill)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
-                        .strokeBorder(
-                            isSearchFocused ? DesignSystem.Colors.accent.opacity(0.55) : DesignSystem.Colors.hairline,
-                            lineWidth: isSearchFocused ? 1 : 0.5
-                        )
-                )
-
-                // 排序菜单（与搜索框同组，随组一起落到工具栏尾区）
                 Menu {
-                    Menu("类别") {
-                        Picker("类别", selection: $categoryFilter) {
-                            ForEach(CategoryFilter.allCases) { filter in
-                                Text(filter.rawValue).tag(filter)
-                            }
+                    Picker("类别", selection: $categoryFilter) {
+                        ForEach(CategoryFilter.allCases) { filter in
+                            Text(filter.rawValue).tag(filter)
                         }
                     }
-
-                    Divider()
+                    .pickerStyle(.inline)
 
                     Picker("排序", selection: $sortOrder) {
                         ForEach(SortOrder.allCases) { order in
-                            Text("按\(order.rawValue)").tag(order)
+                            Text("按\(order.rawValue)排序").tag(order)
                         }
                     }
+                    .pickerStyle(.inline)
                 } label: {
-                    Label(categoryFilter == .all ? "排序" : "排序 (\(categoryFilter.rawValue))", systemImage: "arrow.up.arrow.down")
+                    HeaderIconLabel(
+                        symbol: categoryFilter == .all ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill",
+                        isActive: categoryFilter != .all
+                    )
                 }
-            }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help(categoryFilter == .all ? "筛选与排序" : "筛选：\(categoryFilter.rawValue)")
 
-            // ⌘R 立即扫描（状态互不干扰）
-            ToolbarItem(placement: .primaryAction) {
                 Button {
-                    Task {
-                        if selectedTab == .scan {
-                            await appState.reloadAll()
-                        } else if selectedTab == .allSoftware {
-                            await inventoryService.refresh()
-                        }
-                    }
+                    triggerScan()
                 } label: {
-                    Label("立即扫描", systemImage: "arrow.clockwise")
+                    Label(selectedTab == .scan ? "检查更新" : "重新整理", systemImage: "arrow.clockwise")
                         .symbolEffect(.rotate, options: .repeating, isActive: isLoading && !reduceMotion)
                 }
-                .keyboardShortcut("r", modifiers: .command)
-                .help("立即扫描 (⌘R)")
+                .buttonStyle(DSCapsuleButtonStyle(kind: .secondary, compact: false))
                 .disabled(isLoading)
+                .help("立即扫描 (⌘R)")
+            }
+        }
+        .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
+        .padding(.top, 20)
+        .padding(.bottom, 14)
+        .background {
+            Color.clear
+                .contentShape(Rectangle())
+                .gesture(WindowDragGesture())
+        }
+    }
+
+    private func triggerScan() {
+        Task {
+            if selectedTab == .scan {
+                await appState.reloadAll()
+            } else if selectedTab == .allSoftware {
+                await inventoryService.refresh()
             }
         }
     }
 
-    // MARK: - 主窗内容区顶部页头 Slogan 组件（混排字重 + 品牌渐变 + 装饰竖条）
-
-    // MARK: - 跨页跳转条
     private func crossPageJumpBanner(title: String, targetTab: NavigationTab) -> some View {
         Button {
-            selectedTab = targetTab
-            if targetTab == .allSoftware {
-                Task {
-                    await inventoryService.ensureLoaded()
-                }
-            }
+            select(targetTab)
         } label: {
-            HStack(spacing: DesignSystem.Spacing.xs) {
-                Image(systemName: "arrow.right.circle.fill")
+            HStack(spacing: 8) {
+                Image(systemName: "sparkle.magnifyingglass")
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(DesignSystem.Colors.accent)
-                    .font(DesignSystem.Typography.meta)
-
                 Text(title)
                     .font(DesignSystem.Typography.meta.weight(.medium))
-                    .foregroundStyle(DesignSystem.Colors.accent)
-
+                    .foregroundStyle(DesignSystem.Colors.textPrimary)
+                    .lineLimit(1)
                 Spacer()
-
-                Text("切换页面")
-                    .font(DesignSystem.Typography.meta)
-                    .foregroundStyle(DesignSystem.Colors.textSecondary)
+                Text("前往")
+                    .font(DesignSystem.Typography.meta.weight(.semibold))
+                    .foregroundStyle(DesignSystem.Colors.accent)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(DesignSystem.Colors.accent)
             }
-            .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
-            .padding(.vertical, 6)
-            .background(DesignSystem.Colors.accent.opacity(0.08))
-            .overlay(alignment: .bottom) { DSHairline() }
+            .padding(.horizontal, 14)
+            .frame(height: 34)
+            .dsTintedCard(DesignSystem.Colors.accent, cornerRadius: 10)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
+        .padding(.bottom, 10)
     }
 
-    // MARK: - 底部状态栏（与内容区 16pt 基准线严格对齐）
+    // MARK: - 底部状态栏
+
     private var bottomStatusBar: some View {
-        HStack(spacing: DesignSystem.Spacing.s) {
-            if selectedTab == .scan {
+        HStack(spacing: 6) {
+            switch selectedTab {
+            case .scan:
                 if appState.isLoading {
-                    ProgressView()
-                        .controlSize(.mini)
-                        .scaleEffect(0.75)
-                        .frame(width: 12, height: 12)
-                    Text("正在扫描更新…")
-                } else if let lastScan = appState.lastScanDate {
-                    Text("上次扫描 \(lastScan.formatted(date: .omitted, time: .shortened))")
+                    ProgressView().controlSize(.mini)
+                    Text("正在扫描：\(appState.scanningProviders.sorted().map { EcosystemTheme.displayName(for: $0) }.joined(separator: "、"))")
+                        .lineLimit(1)
+                } else if !appState.lastErrors.isEmpty {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(DesignSystem.Colors.warning)
+                    Text("\(appState.lastErrors.count) 个来源未完成扫描，结果可能不完整")
+                } else if appState.lastScanDate != nil {
+                    Image(systemName: "checkmark.circle").foregroundStyle(DesignSystem.Colors.textTertiary)
+                    Text("\(appState.providers.count) 个来源均已完成扫描")
                 } else {
-                    Text("未扫描")
+                    Text("尚未扫描")
                 }
-
-                Text("·").foregroundStyle(DesignSystem.Colors.textTertiary)
-                Text("\(activeProvidersCount) 源")
-                Text("·").foregroundStyle(DesignSystem.Colors.textTertiary)
-                Text("\(appState.remainingCount) 项待更新")
-            } else if selectedTab == .allSoftware {
+            case .allSoftware:
                 if inventoryService.isLoading {
-                    ProgressView()
-                        .controlSize(.mini)
-                        .scaleEffect(0.75)
-                        .frame(width: 12, height: 12)
-                    Text("正在扫描软件清单…")
-                } else if let lastScan = inventoryService.lastScanDate {
-                    Text("上次整理 \(lastScan.formatted(date: .omitted, time: .shortened))")
+                    ProgressView().controlSize(.mini)
+                    Text("正在整理软件清单…")
+                } else if let last = inventoryService.lastScanDate {
+                    Text("清单整理于 \(last.formatted(date: .omitted, time: .shortened)) · 共 \(inventoryService.items.count) 项")
                 } else {
-                    Text("清单已就绪")
+                    Text("清单尚未整理")
                 }
-
-                Text("·").foregroundStyle(DesignSystem.Colors.textTertiary)
-                Text("\(inventoryService.coveredSourcesCount) 源")
-                Text("·").foregroundStyle(DesignSystem.Colors.textTertiary)
-                Text("\(inventoryService.items.count) 项软件")
-            } else if selectedTab == .cleanup {
-                Text("安全红线：所有清理操作一律移入废纸篓，支持随时放回")
-            } else {
-                Text("已忽略软件")
-                if !appState.ignoreRules.isEmpty {
-                    Text("·").foregroundStyle(DesignSystem.Colors.textTertiary)
-                    Text("\(appState.ignoreRules.count) 条规则")
-                }
+            case .cleanup:
+                Image(systemName: "lock.shield").foregroundStyle(DesignSystem.Colors.textTertiary)
+                Text("删除前逐项核验路径与库存完整性，所有文件只会移入废纸篓")
+            case .ignored:
+                Text("恢复后，下次扫描会重新列出这些更新")
             }
 
-            Spacer()
+            Spacer(minLength: 8)
+
+            if selectedTab == .scan || selectedTab == .allSoftware {
+                Text("↑↓ 选择 · ⌘F 搜索 · ⌘R 扫描")
+                    .foregroundStyle(DesignSystem.Colors.textTertiary)
+            }
         }
         .font(DesignSystem.Typography.meta)
         .monospacedDigit()
         .foregroundStyle(DesignSystem.Colors.textSecondary)
         .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
-        .padding(.vertical, 7)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .frame(height: 30)
         .overlay(alignment: .top) { DSHairline() }
     }
 
-    // MARK: - 已忽略真实页（与 Scan/Inventory 共用 16pt 基准线与两行行高节奏）
+    // MARK: - 已忽略
+
     private var ignoredRulesView: some View {
-        VStack(spacing: 0) {
+        Group {
             if appState.ignoreRules.isEmpty {
                 DSEmptyStateView(
                     style: .neutral(systemImage: "eye.slash"),
                     title: "没有被忽略的软件",
-                    subtitle: "右键待更新项，选择忽略规则后在此查看"
+                    subtitle: "在待更新列表中右键某一项，或在详情面板里选择「忽略」"
                 )
             } else {
-                HStack(spacing: DesignSystem.Spacing.s) {
-                    Text("\(appState.ignoreRules.count) 条忽略规则")
-                        .font(DesignSystem.Typography.bodyMedium)
-                        .foregroundStyle(DesignSystem.Colors.textSecondary)
-                        .monospacedDigit()
-                    Spacer()
-                    Button("全部恢复") {
-                        appState.restoreAll()
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                }
-                .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
-                .padding(.vertical, DesignSystem.Spacing.s)
-                .background(DesignSystem.Colors.barBackground)
-                .overlay(alignment: .bottom) { DSHairline() }
-
                 ScrollView {
-                    LazyVStack(spacing: DesignSystem.Spacing.rowSpacing) {
-                        ForEach(appState.ignoreRules) { rule in
-                            IgnoredRuleRow(rule: rule) {
-                                appState.restore(rule: rule)
+                    VStack(alignment: .leading, spacing: 0) {
+                        DSGroupHeader("忽略规则", count: appState.ignoreRules.count) {
+                            Button("全部恢复") { appState.restoreAll() }
+                                .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
+                        }
+                        LazyVStack(spacing: 0) {
+                            ForEach(Array(appState.ignoreRules.enumerated()), id: \.element.id) { index, rule in
+                                if index > 0 { DSHairline(leadingInset: 64) }
+                                IgnoredRuleRow(rule: rule) {
+                                    appState.restore(rule: rule)
+                                }
                             }
                         }
+                        .dsCard()
                     }
-                    .padding(DesignSystem.Spacing.listOuterPadding)
+                    .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
+                    .padding(.bottom, 20)
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
     }
 
-    private var ignoredPlaceholderView: some View {
-        ignoredRulesView
-    }
+    // MARK: - 快捷键
 
-    // MARK: - 快捷键辅助覆盖
     private var shortcutsOverlay: some View {
         Group {
-            Button("") {
-                isSearchFocused = true
-            }
-            .keyboardShortcut("f", modifiers: .command)
-
-            Button("") {
-                selectedTab = .scan
-                selectedSourceFilter = nil
-                showOnlyManualInstall = false
-            }
-            .keyboardShortcut("1", modifiers: .command)
-
-            Button("") {
-                selectedTab = .allSoftware
-                selectedSourceFilter = nil
-                showOnlyManualInstall = false
-                Task {
-                    await inventoryService.ensureLoaded()
-                }
-            }
-            .keyboardShortcut("2", modifiers: .command)
-
-            // 键盘 ↑↓ 键移动选中项
-            Button("") {
-                moveSelection(delta: -1)
-            }
-            .keyboardShortcut(.upArrow, modifiers: [])
-
-            Button("") {
-                moveSelection(delta: 1)
-            }
-            .keyboardShortcut(.downArrow, modifiers: [])
+            Button("") { isSearchFocused = true }
+                .keyboardShortcut("f", modifiers: .command)
+            Button("") { select(.scan) }
+                .keyboardShortcut("1", modifiers: .command)
+            Button("") { select(.allSoftware) }
+                .keyboardShortcut("2", modifiers: .command)
+            Button("") { select(.cleanup) }
+                .keyboardShortcut("3", modifiers: .command)
+            Button("") { if !isLoading { triggerScan() } }
+                .keyboardShortcut("r", modifiers: .command)
+            Button("") { closeInspector() }
+                .keyboardShortcut(.escape, modifiers: [])
+            Button("") { moveSelection(delta: -1) }
+                .keyboardShortcut(.upArrow, modifiers: [])
+            Button("") { moveSelection(delta: 1) }
+                .keyboardShortcut(.downArrow, modifiers: [])
         }
         .opacity(0)
         .allowsHitTesting(false)
     }
 }
 
-/// 侧栏导航行组件（iOS 风渐变侧栏专用：深浅模式微调白系透明度与权重，保证 WCAG AA 对比度 ≥4.5:1，迭代 2.10）
-private struct SidebarRow: View {
-    @Environment(\.colorScheme) private var colorScheme
+// MARK: - 侧栏组件
 
-    let title: String
-    let icon: String?
-    let dotColor: Color?
-    let isSelected: Bool
-    let badgeCount: Int?
-    let isDimmed: Bool
-    let compact: Bool
-    let action: () -> Void
-
-    @State private var isHovered: Bool = false
-
-    init(
-        title: String,
-        icon: String? = nil,
-        dotColor: Color? = nil,
-        isSelected: Bool,
-        badgeCount: Int?,
-        isDimmed: Bool = false,
-        compact: Bool = false,
-        action: @escaping () -> Void
-    ) {
-        self.title = title
-        self.icon = icon
-        self.dotColor = dotColor
-        self.isSelected = isSelected
-        self.badgeCount = badgeCount
-        self.isDimmed = isDimmed
-        self.compact = compact
-        self.action = action
-    }
-
-    private var iconColor: Color {
-        if isDimmed {
-            return colorScheme == .dark ? Color.white.opacity(0.40) : Color.white.opacity(0.60)
-        } else {
-            return colorScheme == .dark ? Color.white.opacity(0.70) : Color.white.opacity(0.85)
-        }
-    }
-
-    private var textColor: Color {
-        if isDimmed {
-            return colorScheme == .dark ? Color.white.opacity(0.40) : Color.white.opacity(0.65)
-        } else if compact && !isSelected {
-            return colorScheme == .dark ? Color.white.opacity(0.82) : Color.white.opacity(0.88)
-        } else {
-            return Color.white.opacity(0.94)
-        }
-    }
-
-    private var selectionFillColor: Color {
-        if isSelected {
-            return colorScheme == .dark ? Color.white.opacity(0.18) : Color.white.opacity(0.24)
-        } else if isHovered {
-            return colorScheme == .dark ? Color.white.opacity(0.10) : Color.white.opacity(0.14)
-        } else {
-            return Color.clear
-        }
-    }
-
-    private var badgeFillColor: Color {
-        return isSelected ? Color.white.opacity(0.20) : Color.white.opacity(0.12)
-    }
-
+/// 侧栏底：系统 sidebar 材质（真实窗口里透出桌面）+ 中性着色层（离屏渲染或材质失效时依旧完整）
+private struct SidebarBackground: View {
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                if let icon = icon {
-                    Image(systemName: icon)
-                        .font(.system(size: 14, weight: isSelected ? .medium : .regular))
-                        .foregroundStyle(iconColor)
-                        .frame(width: 18, height: 18)
-                } else if let dotColor = dotColor {
-                    Circle()
-                        .fill(dotColor)
-                        .frame(width: 6, height: 6)
-                        .overlay(Circle().stroke(Color.white.opacity(0.35), lineWidth: 0.5))
-                        .frame(width: 18, height: 18)
-                }
-
-                Text(title)
-                    .font(DesignSystem.Typography.body.weight(isSelected ? .semibold : (compact ? .regular : (colorScheme == .dark ? .regular : .medium))))
-                    .foregroundStyle(textColor)
-                    .lineLimit(1)
-
-                Spacer(minLength: 4)
-
-                if let count = badgeCount, count > 0 {
-                    if compact {
-                        Text("\(count)")
-                            .font(DesignSystem.Typography.version)
-                            .monospacedDigit()
-                            .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.55) : Color.white.opacity(0.70))
-                            .padding(.trailing, 4)
-                    } else {
-                        Text("\(count)")
-                            .font(DesignSystem.Typography.badge.weight(.semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(Color.white.opacity(0.94))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1.5)
-                            .frame(minWidth: 20)
-                            .background(badgeFillColor, in: Capsule())
-                    }
-                }
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, compact ? 2 : 5)
-            .frame(height: compact ? 28 : 30)
-            .background(
-                RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
-                    .fill(selectionFillColor)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
-                    .strokeBorder(
-                        isSelected ? Color.white.opacity(colorScheme == .dark ? 0.14 : 0.20) : Color.clear,
-                        lineWidth: 0.5
-                    )
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering in
-            isHovered = hovering
+        ZStack {
+            VisualEffectBackground(material: .sidebar, blendingMode: .behindWindow)
+            DesignSystem.Colors.sidebarTint
         }
     }
 }
 
-/// 已忽略规则行（与主列表统一 56pt 行高、16pt 左对齐基准线、两行结构）
+private struct SidebarSectionLabel: View {
+    let title: String
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(DesignSystem.Colors.textTertiary)
+            .padding(.horizontal, 10)
+            .padding(.top, 4)
+            .padding(.bottom, 4)
+    }
+}
+
+/// 侧栏导航行：System Settings 风格彩色小图标砖
+private struct SidebarNavRow: View {
+    let title: String
+    let symbol: String
+    let tint: Color
+    let isSelected: Bool
+    let count: Int?
+    var emphasizeCount: Bool = false
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 9) {
+                Image(systemName: symbol)
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 22, height: 22)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(LinearGradient(colors: [tint.opacity(0.88), tint], startPoint: .top, endPoint: .bottom))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5)
+                    )
+
+                Text(title)
+                    .font(DesignSystem.Typography.body.weight(isSelected ? .semibold : .regular))
+                    .foregroundStyle(DesignSystem.Colors.textPrimary)
+                    .lineLimit(1)
+
+                Spacer(minLength: 4)
+
+                if let count, count > 0 {
+                    if emphasizeCount {
+                        Text("\(count)")
+                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 7)
+                            .frame(minWidth: 20, minHeight: 18)
+                            .background(Capsule().fill(Color.accentColor))
+                    } else {
+                        Text("\(count)")
+                            .font(DesignSystem.Typography.number)
+                            .monospacedDigit()
+                            .foregroundStyle(DesignSystem.Colors.textTertiary)
+                    }
+                }
+            }
+            .padding(.leading, 6)
+            .padding(.trailing, 8)
+            .frame(height: 32)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(isSelected ? Color.accentColor.opacity(0.15) : (isHovered ? DesignSystem.Colors.rowHoverBackground : Color.clear))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// 侧栏状态卡：一眼看出「现在需不需要处理」，措辞严格按扫描结果，不夸大
+private struct SidebarStatusCard: View {
+    @ObservedObject var appState: AppState
+    let onTap: () -> Void
+
+    private enum Tone { case progress, pending, warning, latest, idle }
+
+    private var tone: Tone {
+        if appState.isLoading && appState.items.isEmpty { return .progress }
+        if appState.remainingCount > 0 { return .pending }
+        if !appState.lastErrors.isEmpty { return .warning }
+        if appState.canShowLatest { return .latest }
+        return .idle
+    }
+
+    private var title: String {
+        switch tone {
+        case .progress: return "正在检查更新"
+        case .pending: return "\(appState.remainingCount) 项更新可用"
+        case .warning: return appState.items.isEmpty ? "本次扫描未完成" : "部分来源扫描失败"
+        case .latest: return "已是最新"
+        case .idle: return "尚未完成扫描"
+        }
+    }
+
+    private var subtitle: String {
+        if appState.isLoading { return "正在扫描 \(appState.scanningProviders.count) 个来源…" }
+        if tone == .warning { return "\(appState.lastErrors.count) 个来源获取失败" }
+        if let last = appState.lastScanDate { return "上次扫描 \(last.formatted(date: .omitted, time: .shortened))" }
+        return "点击开始扫描"
+    }
+
+    private var tint: Color {
+        switch tone {
+        case .progress, .idle: return DesignSystem.Colors.textSecondary
+        case .pending: return DesignSystem.Colors.accent
+        case .warning: return DesignSystem.Colors.warning
+        case .latest: return DesignSystem.Colors.success
+        }
+    }
+
+    private var symbol: String {
+        switch tone {
+        case .progress: return "arrow.triangle.2.circlepath"
+        case .pending: return "arrow.down.circle.fill"
+        case .warning: return "exclamationmark.triangle.fill"
+        case .latest: return "checkmark.seal.fill"
+        case .idle: return "clock"
+        }
+    }
+
+    var body: some View {
+        Button(action: onTap) {
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(spacing: 8) {
+                    Group {
+                        if tone == .progress {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: symbol)
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(tint)
+                        }
+                    }
+                    .frame(width: 20, height: 20)
+
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(title)
+                            .font(DesignSystem.Typography.bodyBold)
+                            .foregroundStyle(DesignSystem.Colors.textPrimary)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                        Text(subtitle)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(DesignSystem.Colors.textSecondary)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+
+                if tone == .pending {
+                    DSSourceDistributionBar(segments: appState.ecosystemBreakdown.map { (sourceId: $0.providerId, count: $0.count) }, height: 5)
+                }
+            }
+            .padding(11)
+            .dsCard(cornerRadius: 11)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct SidebarFooterButton: View {
+    let title: String
+    let symbol: String
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: symbol)
+                    .font(.system(size: 13))
+                Text(title)
+                    .font(DesignSystem.Typography.body)
+            }
+            .foregroundStyle(DesignSystem.Colors.textSecondary)
+            .padding(.horizontal, 8)
+            .frame(height: 26)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(isHovered ? DesignSystem.Colors.rowHoverBackground : Color.clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+    }
+}
+
+/// 页头图标按钮外观（筛选菜单）
+private struct HeaderIconLabel: View {
+    let symbol: String
+    let isActive: Bool
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(isActive ? DesignSystem.Colors.accent : DesignSystem.Colors.textSecondary)
+            .frame(width: 30, height: 28)
+            .background(DesignSystem.Colors.field, in: RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.control, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.control, style: .continuous)
+                    .strokeBorder(DesignSystem.Colors.cardStroke, lineWidth: 0.5)
+            )
+            .contentShape(Rectangle())
+    }
+}
+
+/// 已忽略规则行
 private struct IgnoredRuleRow: View {
     let rule: IgnoreRule
     let onRestore: () -> Void
 
     @State private var isHovered: Bool = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: DesignSystem.Spacing.m) {
             ZStack {
-                RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
-                    .fill(EcosystemTheme.color(for: rule.providerId).opacity(0.14))
-                    .frame(width: DesignSystem.RowMetrics.iconSize, height: DesignSystem.RowMetrics.iconSize)
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(EcosystemTheme.color(for: rule.providerId).opacity(0.12))
                 Image(systemName: "eye.slash")
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(EcosystemTheme.color(for: rule.providerId))
             }
+            .frame(width: DesignSystem.RowMetrics.iconSize, height: DesignSystem.RowMetrics.iconSize)
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(rule.name)
-                        .font(DesignSystem.Typography.bodyMedium)
+                        .font(DesignSystem.Typography.bodyBold)
                         .foregroundStyle(DesignSystem.Colors.textPrimary)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -1053,56 +871,61 @@ private struct IgnoredRuleRow: View {
                     if rule.scope == .forever {
                         DSBadge("永久忽略", color: DesignSystem.Colors.warning)
                     } else if let until = rule.until {
-                        DSBadge(neutral: "至 \(until.formatted(date: .numeric, time: .omitted))")
+                        DSBadge(neutral: "至 \(until.formatted(date: .numeric, time: .omitted))", systemImage: "clock")
                     }
                 }
 
-                HStack(spacing: 4) {
+                HStack(spacing: 5) {
                     Circle()
                         .fill(EcosystemTheme.color(for: rule.providerId))
                         .frame(width: DesignSystem.Spacing.dotSize, height: DesignSystem.Spacing.dotSize)
-
                     Text(EcosystemTheme.displayName(for: rule.providerId))
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textSecondary)
-                        .lineLimit(1)
-
-                    Text("·")
-                        .font(DesignSystem.Typography.meta)
-                        .foregroundStyle(DesignSystem.Colors.textTertiary)
-
+                    Text("·").foregroundStyle(DesignSystem.Colors.textTertiary)
                     Text("添加于 \(rule.createdAt.formatted(date: .numeric, time: .omitted))")
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textTertiary)
                         .monospacedDigit()
-                        .lineLimit(1)
                 }
+                .lineLimit(1)
             }
 
             Spacer(minLength: 8)
 
-            Button("恢复") {
-                onRestore()
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .opacity(isHovered ? 1.0 : 0.72)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: isHovered)
+            Button("恢复") { onRestore() }
+                .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
         }
         .padding(.horizontal, DesignSystem.RowMetrics.horizontalPadding)
         .frame(height: DesignSystem.RowMetrics.rowHeight)
-        .background(
-            RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
-                .fill(isHovered ? DesignSystem.Colors.rowHoverBackground : Color.clear)
-        )
+        .background(isHovered ? DesignSystem.Colors.rowHoverBackground : Color.clear)
         .contentShape(Rectangle())
-        .onHover { hovering in
-            isHovered = hovering
-        }
+        .onHover { isHovered = $0 }
     }
 }
 
-// MARK: - 原生窗口属性配置器（隐藏标题文字，使顶栏干净通透）
+// MARK: - AppKit 桥接
+
+/// NSVisualEffectView 包装（侧栏真实材质）
+struct VisualEffectBackground: NSViewRepresentable {
+    let material: NSVisualEffectView.Material
+    let blendingMode: NSVisualEffectView.BlendingMode
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = material
+        view.blendingMode = blendingMode
+        view.state = .followsWindowActiveState
+        return view
+    }
+
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
+        nsView.material = material
+        nsView.blendingMode = blendingMode
+    }
+}
+
+/// 原生窗口属性配置器
 public struct WindowAccessor: NSViewRepresentable {
     public let configure: (NSWindow) -> Void
 
@@ -1111,8 +934,7 @@ public struct WindowAccessor: NSViewRepresentable {
     }
 
     public func makeNSView(context: Context) -> NSView {
-        let view = WindowConfiguringView(configure: configure)
-        return view
+        WindowConfiguringView(configure: configure)
     }
 
     public func updateNSView(_ nsView: NSView, context: Context) {
@@ -1135,10 +957,9 @@ public struct WindowAccessor: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if let window = window {
+            if let window {
                 configure(window)
             }
         }
     }
 }
-

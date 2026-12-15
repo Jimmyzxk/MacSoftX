@@ -1,6 +1,11 @@
 import SwiftUI
 import AppKit
 
+/// 待更新行（卡片内 60pt）
+///
+/// 旧版操作按钮默认透明、要悬停才出现；现在每一行的「下一步能做什么」都常驻可见：
+/// 可直接更新 → 实心「更新」；需在应用内更新 → 「打开应用」；有下载页 → 「下载页」；
+/// 需管理员 / 需登录 / 系统组件 → 直接写明原因，不给一个点了没反应的按钮。
 public struct ScanRowView: View {
     let item: UpdateItem
     @ObservedObject var appState: AppState
@@ -34,7 +39,308 @@ public struct ScanRowView: View {
         return AppIconFinder.shared.findPath(for: item.name, externalId: item.externalId)
     }
 
-    private var upgradeCommand: String {
+    /// 是否有其他更新在进行（AppState 同一时间只允许一个更新任务）
+    private var isBusyElsewhere: Bool {
+        appState.isUpdatingAll || appState.updateStatuses.values.contains(.updating)
+    }
+
+    public var body: some View {
+        HStack(spacing: 12) {
+            AppIconView(
+                name: item.name,
+                kind: item.kind,
+                sourceId: item.providerId,
+                path: matchedAppPath,
+                size: DesignSystem.RowMetrics.iconSize
+            )
+            .frame(width: 38, height: 38)
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(item.name)
+                        .font(DesignSystem.Typography.bodyBold)
+                        .foregroundStyle(DesignSystem.Colors.textPrimary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+
+                    if item.isSystemComponent {
+                        DSBadge("系统组件", color: DesignSystem.Colors.systemBadge)
+                    } else if item.needsSudo {
+                        DSBadge("需管理员", color: DesignSystem.Colors.warning, systemImage: "lock.fill")
+                    }
+                    if item.requiresLogin {
+                        DSBadge(neutral: "需登录", systemImage: "person.crop.circle")
+                    }
+                }
+
+                HStack(spacing: 6) {
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(EcosystemTheme.color(for: item.providerId))
+                            .frame(width: DesignSystem.Spacing.dotSize, height: DesignSystem.Spacing.dotSize)
+                        Text(EcosystemTheme.displayName(for: item.providerId))
+                            .font(DesignSystem.Typography.meta)
+                            .foregroundStyle(DesignSystem.Colors.textSecondary)
+                            .lineLimit(1)
+                    }
+                    .fixedSize()
+
+                    DSVersionTransition(current: item.currentVersion, latest: item.latestVersion ?? "?")
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(DesignSystem.Colors.field, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+
+                    if let bump = VersionBump.between(item.currentVersion, item.latestVersion), bump != .patch {
+                        Text(bump.label)
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(bump.color)
+                            .fixedSize()
+                    }
+                }
+            }
+            .layoutPriority(1)
+
+            Spacer(minLength: 8)
+
+            actionArea
+
+            Button {
+                onDetail?()
+            } label: {
+                Image(systemName: "info.circle")
+                    .font(.system(size: 14))
+                    .foregroundStyle(isSelected ? DesignSystem.Colors.accent : DesignSystem.Colors.textTertiary)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("在右侧查看详情")
+            .accessibilityLabel("查看 \(item.name) 详情")
+        }
+        .padding(.horizontal, DesignSystem.RowMetrics.horizontalPadding)
+        .frame(minHeight: DesignSystem.RowMetrics.rowHeight)
+        .background(rowBackground)
+        .overlay(alignment: .bottom) {
+            if case .updating = status {
+                IndeterminateBar()
+                    .frame(height: 2)
+                    .padding(.horizontal, 14)
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { onSelect?() }
+        .onHover { isHovered = $0 }
+        .contextMenu { contextMenuItems }
+        .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.85), value: status)
+    }
+
+    private var rowBackground: Color {
+        if isSelected { return DesignSystem.Colors.rowSelectedBackground }
+        if isHovered { return DesignSystem.Colors.rowHoverBackground }
+        return .clear
+    }
+
+    @ViewBuilder
+    private var contextMenuItems: some View {
+        Button {
+            onDetail?()
+        } label: {
+            Label("查看详情", systemImage: "info.circle")
+        }
+
+        Divider()
+
+        Button {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(UpgradeCommandHint.text(for: item), forType: .string)
+        } label: {
+            Label("复制升级命令", systemImage: "doc.on.doc")
+        }
+
+        Menu {
+            Button("跳过本次") { appState.skipOnce(item: item) }
+            Button("稍后 7 天") { appState.ignore(item: item, scope: .until, durationDays: 7) }
+            Button("永久忽略") { appState.ignore(item: item, scope: .forever) }
+        } label: {
+            Label("忽略此项", systemImage: "eye.slash")
+        }
+
+        if let path = matchedAppPath {
+            Button {
+                NSWorkspace.shared.selectFile(path, inFileViewerRootedAtPath: "")
+            } label: {
+                Label("在 Finder 中显示", systemImage: "folder")
+            }
+        }
+
+        Divider()
+
+        Button {
+            Task { await appState.reloadAll() }
+        } label: {
+            Label("立即扫描", systemImage: "arrow.clockwise")
+        }
+    }
+
+    @ViewBuilder
+    private var actionArea: some View {
+        switch status {
+        case .updating:
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                if let start = appState.updateStartedAt[item.id] {
+                    TimelineView(.periodic(from: start, by: 1)) { context in
+                        Text("更新中 \(Int(context.date.timeIntervalSince(start)))s")
+                            .font(DesignSystem.Typography.meta.weight(.medium))
+                            .foregroundStyle(DesignSystem.Colors.textSecondary)
+                            .monospacedDigit()
+                    }
+                } else {
+                    Text("更新中…")
+                        .font(DesignSystem.Typography.meta.weight(.medium))
+                        .foregroundStyle(DesignSystem.Colors.textSecondary)
+                }
+            }
+            .fixedSize()
+
+        case .success(let newVersion):
+            ResultPill(
+                symbol: "checkmark.circle.fill",
+                text: (newVersion ?? item.latestVersion).map { "已更新至 \($0)" } ?? "已更新",
+                tint: DesignSystem.Colors.success
+            )
+
+        case .handoff(let message):
+            // 交给应用自更新：中性色，不使用「已更新」字样
+            ResultPill(symbol: "arrow.up.forward.app", text: message, tint: DesignSystem.Colors.handoff)
+                .help(message)
+
+        case .failure(let message):
+            HStack(spacing: 8) {
+                Label {
+                    Text(message).lineLimit(1)
+                } icon: {
+                    Image(systemName: "exclamationmark.circle.fill")
+                }
+                .font(DesignSystem.Typography.meta)
+                .foregroundStyle(DesignSystem.Colors.error)
+                .frame(maxWidth: 180, alignment: .trailing)
+                .help(message)
+
+                Button("重试") {
+                    Task { await appState.update(item) }
+                }
+                .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
+                .disabled(isBusyElsewhere)
+            }
+
+        case .idle:
+            idleAction
+        }
+    }
+
+    @ViewBuilder
+    private var idleAction: some View {
+        if item.isSystemComponent {
+            Text("随 macOS 更新")
+                .font(DesignSystem.Typography.meta)
+                .foregroundStyle(DesignSystem.Colors.textTertiary)
+                .help("macOS 自带组件，请在「系统设置 - 通用 - 软件更新」中更新")
+        } else if item.needsSudo {
+            Text("需在终端用 sudo 更新")
+                .font(DesignSystem.Typography.meta)
+                .foregroundStyle(DesignSystem.Colors.textTertiary)
+                .help("需要管理员提权。可在详情面板复制升级命令后到终端执行")
+        } else if item.requiresLogin {
+            Text("请先登录 App Store")
+                .font(DesignSystem.Typography.meta)
+                .foregroundStyle(DesignSystem.Colors.textTertiary)
+        } else if let token = item.caskToken, !token.isEmpty {
+            Button("更新") {
+                Task { await appState.update(item) }
+            }
+            .buttonStyle(DSCapsuleButtonStyle(kind: .prominent))
+            .disabled(isBusyElsewhere)
+            .help("通过 Homebrew 下载并安装新版本，应用会先退出，之后由 Homebrew 接管更新")
+        } else if let infoURL = item.infoURL, !infoURL.isEmpty {
+            Button {
+                Task { await appState.update(item) }
+            } label: {
+                Label("下载页", systemImage: "arrow.up.right")
+            }
+            .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
+            .disabled(isBusyElsewhere)
+            .help(infoURL)
+        } else if item.providerId.lowercased() == "apps" {
+            Button {
+                Task { await appState.update(item) }
+            } label: {
+                Label("打开应用", systemImage: "arrow.up.forward.app")
+            }
+            .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
+            .disabled(isBusyElsewhere)
+            .help("启动该应用并触发它内置的更新检查")
+        } else {
+            Button("更新") {
+                Task { await appState.update(item) }
+            }
+            .buttonStyle(DSCapsuleButtonStyle(kind: .prominent))
+            .disabled(isBusyElsewhere)
+        }
+    }
+}
+
+/// 结果胶囊（成功 / 交接）
+struct ResultPill: View {
+    let symbol: String
+    let text: String
+    let tint: Color
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .semibold))
+            Text(text)
+                .font(DesignSystem.Typography.meta.weight(.medium))
+                .lineLimit(1)
+        }
+        .foregroundStyle(tint)
+        .padding(.horizontal, 9)
+        .frame(height: 24)
+        .background(Capsule(style: .continuous).fill(tint.opacity(0.11)))
+        .frame(maxWidth: 220, alignment: .trailing)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// 行底部不确定进度条（Provider 不回报百分比，只表达「正在进行」）
+struct IndeterminateBar: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var phase: CGFloat = -0.4
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.accentColor.opacity(0.14))
+                Capsule()
+                    .fill(Color.accentColor)
+                    .frame(width: proxy.size.width * 0.35)
+                    .offset(x: proxy.size.width * phase)
+            }
+            .clipShape(Capsule())
+        }
+        .onAppear {
+            guard !reduceMotion else { phase = 0.3; return }
+            withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) {
+                phase = 0.65
+            }
+        }
+    }
+}
+
+/// 升级命令提示文本：仅用于界面只读展示与复制，永远不会被拼成 shell 执行
+enum UpgradeCommandHint {
+    static func text(for item: UpdateItem) -> String {
         switch item.providerId.lowercased() {
         case "brew", "homebrew":
             return item.kind == .cask ? "brew upgrade --cask \(item.name)" : "brew upgrade \(item.name)"
@@ -50,303 +356,6 @@ public struct ScanRowView: View {
             return "uv tool upgrade \(item.name)"
         default:
             return "\(item.providerId) upgrade \(item.name)"
-        }
-    }
-
-    public var body: some View {
-        HStack(spacing: 12) {
-            // 主行：图标 36pt（RowMetrics.iconSize，与 InventoryRowView 统一）
-            AppIconView(
-                name: item.name,
-                kind: item.kind,
-                sourceId: item.providerId,
-                path: matchedAppPath
-            )
-            .frame(width: DesignSystem.RowMetrics.iconSize, height: DesignSystem.RowMetrics.iconSize)
-
-            // 两行结构（行 1：名称 13pt medium + 右侧徽章组；行 2：元信息 11pt secondary）
-            VStack(alignment: .leading, spacing: 2) {
-                // 行 1：名称 13pt medium + 状态徽章（同语义同色同形，空间不足截断名称而非徽章/版本号）
-                HStack(spacing: 6) {
-                    Text(item.name)
-                        .font(DesignSystem.Typography.bodyMedium)
-                        .foregroundStyle(DesignSystem.Colors.textPrimary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-
-                    if item.isSystemComponent {
-                        DSBadge("系统组件", color: DesignSystem.Colors.systemBadge)
-                            .help("macOS 自带组件，随系统更新")
-                    } else if item.needsSudo {
-                        DSBadge("需管理员", color: DesignSystem.Colors.warning)
-                            .help("需要管理员提权，请在终端中使用 sudo 命令执行更新")
-                    }
-
-                    if item.requiresLogin {
-                        DSBadge(neutral: "需登录")
-                            .help("需要登录账户后方可更新")
-                    }
-                }
-
-                // 行 2：元信息 11pt secondary 用 · 分隔（来源 · 当前版本 → 目标版本，版本号等宽禁折行）
-                HStack(spacing: 4) {
-                    Circle()
-                        .fill(EcosystemTheme.color(for: item.providerId))
-                        .frame(width: DesignSystem.Spacing.dotSize, height: DesignSystem.Spacing.dotSize)
-
-                    Text(EcosystemTheme.displayName(for: item.providerId))
-                        .font(DesignSystem.Typography.meta)
-                        .foregroundStyle(DesignSystem.Colors.textSecondary)
-                        .lineLimit(1)
-
-                    Text("·")
-                        .font(DesignSystem.Typography.meta)
-                        .foregroundStyle(DesignSystem.Colors.textTertiary)
-
-                    DSVersionTransition(
-                        current: item.currentVersion,
-                        latest: item.latestVersion ?? "?"
-                    )
-                }
-            }
-
-            Spacer(minLength: 8)
-
-            // 尾缀操作钮（仅在悬停/选中/非 idle 状态显现，消除常驻噪音）
-            actionArea
-                .opacity((isHovered || isSelected || status != .idle) ? 1.0 : 0.0)
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: isHovered || isSelected || status != .idle)
-        }
-        .padding(.horizontal, DesignSystem.RowMetrics.horizontalPadding)
-        .frame(height: DesignSystem.RowMetrics.rowHeight)
-        .background(
-            RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
-                .fill(
-                    isSelected
-                        ? DesignSystem.Colors.rowSelectedBackground
-                        : (isHovered ? DesignSystem.Colors.rowHoverBackground : Color.clear)
-                )
-        )
-        .overlay(alignment: .leading) {
-            if isSelected {
-                RoundedRectangle(cornerRadius: 1.5)
-                    .fill(DesignSystem.Colors.accent)
-                    .frame(width: 3)
-                    .padding(.vertical, 10)
-            }
-        }
-        .overlay(alignment: .bottom) {
-            if case .updating = status {
-                ProgressView()
-                    .progressViewStyle(.linear)
-                    .tint(DesignSystem.Colors.accent)
-                    .frame(height: 2)
-                    .clipShape(Capsule())
-                    .padding(.horizontal, DesignSystem.RowMetrics.horizontalPadding)
-                    .padding(.bottom, 1)
-            }
-        }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            onSelect?()
-        }
-        .onTapGesture(count: 2) {
-            onDetail?()
-        }
-        .onHover { hovering in
-            isHovered = hovering
-        }
-        .contextMenu {
-            Button {
-                onDetail?()
-            } label: {
-                Label("查看详情", systemImage: "info.circle")
-            }
-
-            Divider()
-
-            Button {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(upgradeCommand, forType: .string)
-            } label: {
-                Label("复制升级命令", systemImage: "doc.on.doc")
-            }
-
-            Menu {
-                Button("跳过本次") {
-                    appState.skipOnce(item: item)
-                }
-                Button("稍后 7 天") {
-                    appState.ignore(item: item, scope: .until, durationDays: 7)
-                }
-                Button("永久忽略") {
-                    appState.ignore(item: item, scope: .forever)
-                }
-            } label: {
-                Label("忽略此项", systemImage: "eye.slash")
-            }
-
-            if let path = matchedAppPath {
-                Button {
-                    NSWorkspace.shared.selectFile(path, inFileViewerRootedAtPath: "")
-                } label: {
-                    Label("在 Finder 中显示", systemImage: "folder")
-                }
-            }
-
-            Divider()
-
-            Button {
-                Task {
-                    await appState.reloadAll()
-                }
-            } label: {
-                Label("立即扫描", systemImage: "arrow.clockwise")
-            }
-        }
-        .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.8), value: status)
-    }
-
-    @ViewBuilder
-    private var actionArea: some View {
-        HStack(spacing: DesignSystem.Spacing.s) {
-            Button {
-                onDetail?()
-            } label: {
-                Text("详情")
-                    .font(DesignSystem.Typography.meta)
-                    .foregroundStyle(DesignSystem.Colors.textSecondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 4)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("查看 \(item.name) 详情")
-
-            if item.isSystemComponent {
-                Button("更新") {}
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .disabled(true)
-                    .help("macOS 自带组件，随系统更新")
-            } else if item.requiresLogin || item.needsSudo {
-                // 状态徽章已在行 1 展示，此处不重复堆叠同类胶囊
-                EmptyView()
-            } else {
-                switch status {
-                case .idle:
-                    if let token = item.caskToken, !token.isEmpty {
-                        Button("更新") {
-                            Task { await appState.update(item) }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(DesignSystem.Colors.accent)
-                        .controlSize(.small)
-                        .help("通过 Homebrew 下载并安装新版本，应用会先退出，更新后由 Homebrew 接管管理")
-                    } else if let infoURL = item.infoURL, !infoURL.isEmpty {
-                        Button {
-                            Task { await appState.update(item) }
-                        } label: {
-                            Label("打开下载页", systemImage: "arrow.up.forward.app")
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(DesignSystem.Colors.accent)
-                        .controlSize(.small)
-                        .help(infoURL)
-                    } else if item.providerId.lowercased() == "apps" {
-                        Button {
-                            Task { await appState.update(item) }
-                        } label: {
-                            Label("内置更新器", systemImage: "arrow.up.forward.app")
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .help("将启动该应用并触发其内置更新检查")
-                    } else {
-                        Button("更新") {
-                            Task {
-                                await appState.update(item)
-                            }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(DesignSystem.Colors.accent)
-                        .controlSize(.small)
-                        .disabled(appState.isUpdatingAll)
-                    }
-
-                case .updating:
-                    HStack(spacing: 5) {
-                        ProgressView()
-                            .controlSize(.mini)
-                        Text("更新中…")
-                            .font(DesignSystem.Typography.meta)
-                            .foregroundStyle(DesignSystem.Colors.textSecondary)
-                        if let start = appState.updateStartedAt[item.id] {
-                            TimelineView(.periodic(from: start, by: 1)) { context in
-                                let elapsed = Int(context.date.timeIntervalSince(start))
-                                Text("\(elapsed)s")
-                                    .font(DesignSystem.Typography.version)
-                                    .foregroundStyle(DesignSystem.Colors.textTertiary)
-                                    .monospacedDigit()
-                            }
-                        }
-                    }
-                    .fixedSize(horizontal: true, vertical: false)
-                    .padding(.horizontal, 4)
-
-                case .success(let newVersion):
-                    HStack(spacing: 4) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(DesignSystem.Typography.meta)
-                            .foregroundStyle(DesignSystem.Colors.success)
-                        if let ver = newVersion ?? item.latestVersion {
-                            Text("已更新 → \(ver)")
-                                .font(DesignSystem.Typography.versionMedium)
-                                .foregroundStyle(DesignSystem.Colors.success)
-                                .lineLimit(1)
-                        } else {
-                            Text("已更新")
-                                .font(DesignSystem.Typography.meta.weight(.medium))
-                                .foregroundStyle(DesignSystem.Colors.success)
-                        }
-                    }
-                    .fixedSize(horizontal: true, vertical: false)
-                    .padding(.horizontal, 4)
-
-                case .handoff(let message):
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrow.up.forward.circle")
-                            .font(DesignSystem.Typography.meta)
-                            .foregroundStyle(DesignSystem.Colors.textSecondary)
-                        Text(message)
-                            .font(DesignSystem.Typography.meta)
-                            .foregroundStyle(DesignSystem.Colors.textSecondary)
-                            .lineLimit(1)
-                    }
-                    .padding(.horizontal, 4)
-
-                case .failure(let message):
-                    HStack(spacing: 6) {
-                        Image(systemName: "exclamationmark.circle.fill")
-                            .font(DesignSystem.Typography.meta)
-                            .foregroundStyle(DesignSystem.Colors.error)
-                        Text(message)
-                            .font(DesignSystem.Typography.meta)
-                            .foregroundStyle(DesignSystem.Colors.error)
-                            .lineLimit(2)
-                            .frame(maxWidth: 160, alignment: .trailing)
-
-                        Button("重试") {
-                            Task {
-                                await appState.update(item)
-                            }
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .disabled(appState.isUpdatingAll)
-                    }
-                }
-            }
         }
     }
 }

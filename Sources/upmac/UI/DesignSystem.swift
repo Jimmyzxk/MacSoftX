@@ -2,12 +2,26 @@ import SwiftUI
 import AppKit
 
 /// Macsoft X 设计系统 Token 唯一出口
-/// 严格遵循 docs/08-design-spec.md、docs/09-art-direction.md 与 docs/10-branding-sidebar.md
+///
+/// 视觉方向「Quiet Glass」：贴合 macOS Sequoia / Tahoe 原生质感——
+/// 半透明侧栏 + 浅灰画布 + 白色内嵌分组卡片（System Settings 同款层级），
+/// 颜色只用来表达状态与来源，不做装饰性渐变；唯一强调色是系统 accentColor。
 public enum DesignSystem {
 
-    // MARK: - 颜色语义（docs/08 §3 & docs/09 §6）
+    /// 深浅模式自适应颜色构造（避免在视图里散落 colorScheme 三元判断）
+    static func dynamic(light: NSColor, dark: NSColor) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+        })
+    }
+
+    static func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> NSColor {
+        NSColor(srgbRed: r / 255, green: g / 255, blue: b / 255, alpha: a)
+    }
+
+    // MARK: - 颜色语义
     public enum Colors {
-        /// 主操作（唯一强调色，系统蓝）
+        /// 主操作（唯一强调色，跟随系统强调色）
         public static let accent = Color.accentColor
         /// 错误（系统红）
         public static let error = Color.red
@@ -15,47 +29,83 @@ public enum DesignSystem {
         public static let warning = Color.orange
         /// 成功（系统绿）
         public static let success = Color.green
+        /// 中性交接态（交给应用自更新 / 已打开下载页）：刻意不用绿色，避免被读成「已更新」
+        public static let handoff = DesignSystem.dynamic(
+            light: DesignSystem.rgb(88, 86, 214),
+            dark: DesignSystem.rgb(150, 148, 255)
+        )
         /// 系统组件徽章（深浅模式自适应蓝灰，确保 WCAG AA 对比度）
-        public static let systemBadge = Color(nsColor: NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            return isDark
-                ? NSColor(srgbRed: 0.52, green: 0.76, blue: 0.96, alpha: 1.0)
-                : NSColor(srgbRed: 0.24, green: 0.46, blue: 0.68, alpha: 1.0)
-        })
+        public static let systemBadge = DesignSystem.dynamic(
+            light: NSColor(srgbRed: 0.24, green: 0.46, blue: 0.68, alpha: 1.0),
+            dark: NSColor(srgbRed: 0.52, green: 0.76, blue: 0.96, alpha: 1.0)
+        )
 
-        /// 文本主要
+        /// 文本层级
         public static let textPrimary = Color.primary
-        /// 文本次要
         public static let textSecondary = Color.secondary
-        /// 文本三级（Color 无静态 tertiary，按 0.4 透明度保证类型一致与消费端兼容）
         public static let textTertiary = Color.primary.opacity(0.42)
 
-        /// 卡片浅色背景底
+        /// 兼容旧调用：卡片浅底 / 徽章浅底 / 操作栏底色
         public static let cardBackground = Color.primary.opacity(0.04)
-        /// 徽章与胶囊浅底
         public static let subtleFill = Color.primary.opacity(0.06)
-        /// 内容区顶/底统计与操作栏统一底色
         public static let barBackground = Color(nsColor: .controlBackgroundColor).opacity(0.55)
 
-        /// 内容行 hover 背景：primary 5%（docs/09 §6 纯 primary 透明度阶）
-        public static let rowHoverBackground = Color.primary.opacity(0.05)
-        /// 内容行选中背景：primary 10%（docs/09 §6 纯 primary 透明度阶）
-        public static let rowSelectedBackground = Color.primary.opacity(0.10)
-        /// 分组间隔与边框 hairline: primary 8%（docs/09 §4）
+        /// 行 hover / 选中 / 发丝线
+        public static let rowHoverBackground = Color.primary.opacity(0.045)
+        public static let rowSelectedBackground = Color.accentColor.opacity(0.12)
         public static let hairline = Color.primary.opacity(0.08)
+
+        // MARK: 表面层级（画布 < 卡片 < 浮层）
+        /// 主内容画布：比卡片略深一档，让白卡片自然浮起
+        public static let canvas = DesignSystem.dynamic(
+            light: DesignSystem.rgb(244, 245, 247),
+            dark: DesignSystem.rgb(27, 28, 31)
+        )
+        /// 内嵌分组卡片
+        public static let card = DesignSystem.dynamic(
+            light: DesignSystem.rgb(255, 255, 255),
+            dark: DesignSystem.rgb(38, 39, 43)
+        )
+        /// 卡片描边（深色下用白色微光描边替代阴影）
+        public static let cardStroke = DesignSystem.dynamic(
+            light: NSColor(white: 0, alpha: 0.06),
+            dark: NSColor(white: 1, alpha: 0.07)
+        )
+        /// 侧栏着色层（叠在系统 sidebar 材质之上；材质不可用时它本身就是完整底色）
+        public static let sidebarTint = DesignSystem.dynamic(
+            light: DesignSystem.rgb(234, 236, 241, 0.78),
+            dark: DesignSystem.rgb(32, 33, 37, 0.80)
+        )
+        /// 检查器面板底色
+        public static let inspector = DesignSystem.dynamic(
+            light: DesignSystem.rgb(250, 250, 252),
+            dark: DesignSystem.rgb(33, 34, 38)
+        )
+        /// 输入框底色
+        public static let field = DesignSystem.dynamic(
+            light: NSColor(white: 0, alpha: 0.05),
+            dark: NSColor(white: 1, alpha: 0.07)
+        )
+        /// 卡片投影（仅浅色模式可见）
+        public static let cardShadow = DesignSystem.dynamic(
+            light: NSColor(white: 0, alpha: 0.05),
+            dark: NSColor(white: 0, alpha: 0.0)
+        )
     }
 
-    // MARK: - 圆角 Tokens（三档，禁止自造，docs/08 §3 & docs/09 §4）
+    // MARK: - 圆角 Tokens
     public enum CornerRadius {
-        /// 卡片圆角：20pt
-        public static let card: CGFloat = 20
-        /// 图标砖与行 hover 圆角：8pt
+        /// 大卡片：14pt（与 System Settings 分组卡一致）
+        public static let card: CGFloat = 14
+        /// 图标砖 / 行 hover：8pt
         public static let tile: CGFloat = 8
-        /// 胶囊圆角：999pt
+        /// 控件（按钮、输入框）：7pt
+        public static let control: CGFloat = 7
+        /// 胶囊
         public static let capsule: CGFloat = 999
     }
 
-    // MARK: - 间距与尺寸 Tokens（docs/09 §4 & 迭代 2.10）
+    // MARK: - 间距与尺寸 Tokens
     public enum Spacing {
         public static let xs: CGFloat = 4
         public static let s: CGFloat = 8
@@ -63,91 +113,123 @@ public enum DesignSystem {
         public static let l: CGFloat = 16
         public static let xl: CGFloat = 24
 
-        /// 内容区基准水平边距：16pt（顶栏/横幅/列表内容/底栏统一对齐基线）
-        public static let contentHorizontal: CGFloat = 16
-        /// 列表容器外边距：8pt（配合行内水平 8pt = 16pt 对齐，hover 底块左右自然对称缩进 8pt）
+        /// 内容画布水平边距：24pt（卡片两侧留白，层次感来自留白而非分割线）
+        public static let contentHorizontal: CGFloat = 24
+        /// 兼容旧调用
         public static let listOuterPadding: CGFloat = 8
 
-        /// 内容区标准行高：56pt（增加呼吸感，迭代 2.10）
-        public static let rowHeight: CGFloat = 56
-        /// 行内图标标准尺寸：36pt（docs/09 §4）
+        public static let rowHeight: CGFloat = 60
         public static let iconSize: CGFloat = 36
-        /// 内容行间距：2pt（docs/09 §4）
         public static let rowSpacing: CGFloat = 2
-        /// 生态标记点（4-6pt）
-        public static let dotSize: CGFloat = 5
-        /// 最小可点热区
+        public static let dotSize: CGFloat = 6
         public static let minTouchTarget: CGFloat = 28
+
+        /// 侧栏宽度 / 检查器宽度
+        public static let sidebarWidth: CGFloat = 228
+        public static let inspectorWidth: CGFloat = 318
     }
 
-    // MARK: - 列表行布局度量（ScanRowView / InventoryRowView / CleanupView 共用）
+    // MARK: - 列表行布局度量
     public enum RowMetrics {
-        /// 行高：56pt（与 Spacing.rowHeight 对齐）
-        public static let rowHeight: CGFloat = 56
-        /// 行内图标尺寸：36pt（与 Spacing.iconSize 对齐）
+        public static let rowHeight: CGFloat = 60
         public static let iconSize: CGFloat = 36
-        /// 行首内边距：16pt（独立使用场景兼容保留）
-        public static let leadingPadding: CGFloat = 16
-        /// 列表容器内行水平内边距：8pt（与 listOuterPadding 8pt 叠加 = 16pt 基准线）
-        public static let horizontalPadding: CGFloat = 8
-        /// 徽章字体：10pt medium
-        public static let badgeFont = Font.system(size: 10, weight: .medium)
-        /// 徽章水平内边距：6pt
+        public static let leadingPadding: CGFloat = 14
+        /// 卡片内行水平内边距
+        public static let horizontalPadding: CGFloat = 14
+        public static let badgeFont = Font.system(size: 10, weight: .semibold)
         public static let badgeHorizontalPadding: CGFloat = 6
-        /// 徽章垂直内边距：2pt
         public static let badgeVerticalPadding: CGFloat = 2
-        /// 徽章圆角：4pt（紧凑圆角胶囊，全应用徽章统一形态）
-        public static let badgeCornerRadius: CGFloat = 4
-        /// 徽章字体备用（语义同 badgeFont）
+        public static let badgeCornerRadius: CGFloat = 5
         public static let badgeFontAlternative = Font.system(size: 10, weight: .medium, design: .rounded)
     }
 
-    // MARK: - 类型标尺（六档严格规范，docs/09 §2）
+    // MARK: - 字体标尺
     public enum Typography {
-        /// 1. 大数字：34pt rounded bold（侧栏头部剩余数）
+        /// 大数字（概览卡主数字）
         public static let metricLarge = Font.system(size: 34, weight: .bold, design: .rounded)
+        public static let metricHero = Font.system(size: 44, weight: .bold, design: .rounded)
+        public static let metricMedium = Font.system(size: 22, weight: .semibold, design: .rounded)
 
-        /// 2. 页面标题：22pt bold
+        /// 页面标题
         public static let pageTitle = Font.system(size: 22, weight: .bold)
+        public static let largeTitle = Font.system(size: 26, weight: .bold)
 
-        /// 3. 区块头：13pt semibold（分组标题 / 空态主标题）
+        /// 区块头
         public static let sectionHeader = Font.system(size: 13, weight: .semibold)
         public static let headline = Font.system(size: 13, weight: .semibold)
+        /// 卡片分组小标题（全大写式小号字，System Settings 风格）
+        public static let groupLabel = Font.system(size: 11, weight: .semibold)
 
-        /// 4. 正文：13pt regular（名称行 13pt medium，严格遵循 docs/09 §2）
+        /// 正文
         public static let body = Font.system(size: 13, weight: .regular)
         public static let bodyMedium = Font.system(size: 13, weight: .medium)
         public static let bodyBold = Font.system(size: 13, weight: .semibold)
         public static let subheadline = Font.system(size: 13, weight: .regular)
 
-        /// 5. 元信息：11pt regular secondary（副标题/路径/时间）
+        /// 元信息
         public static let meta = Font.system(size: 11, weight: .regular)
         public static let caption = Font.system(size: 11, weight: .regular)
         public static let caption2 = Font.system(size: 11, weight: .regular)
         public static let footnote = Font.system(size: 11, weight: .regular)
 
-        /// 6. 徽章与版本：11pt rounded medium / 11pt monospaced
+        /// 徽章与版本
         public static let badge = Font.system(size: 11, weight: .medium, design: .rounded)
         public static let version = Font.system(size: 11, weight: .regular, design: .monospaced)
-        public static let versionMedium = Font.system(size: 11, weight: .medium, design: .monospaced)
+        public static let versionMedium = Font.system(size: 11, weight: .semibold, design: .monospaced)
         public static let number = Font.system(size: 11, weight: .medium, design: .rounded)
     }
 }
 
-// MARK: - 共享基础视觉原语（确保全应用徽章/分割线/版本号/空态一致）
+// MARK: - 表面修饰器
 
-/// 统一细分割线（深浅模式柔和过渡，替代生硬系统 Divider）
+extension View {
+    /// 内嵌分组卡片表面（白卡 + 发丝描边 + 极轻投影）
+    func dsCard(cornerRadius: CGFloat = DesignSystem.CornerRadius.card) -> some View {
+        self
+            .background(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(DesignSystem.Colors.card)
+                    .shadow(color: DesignSystem.Colors.cardShadow, radius: 2, y: 1)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(DesignSystem.Colors.cardStroke, lineWidth: 0.5)
+            )
+    }
+
+    /// 语义色调卡片（告警 / 成功 / 交接说明等横幅）
+    func dsTintedCard(_ tint: Color, cornerRadius: CGFloat = DesignSystem.CornerRadius.card) -> some View {
+        self
+            .background(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(tint.opacity(0.09))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(tint.opacity(0.22), lineWidth: 0.5)
+            )
+    }
+}
+
+// MARK: - 共享基础视觉原语
+
+/// 统一细分割线
 public struct DSHairline: View {
-    public init() {}
+    let leadingInset: CGFloat
+
+    public init(leadingInset: CGFloat = 0) {
+        self.leadingInset = leadingInset
+    }
 
     public var body: some View {
         Rectangle()
             .fill(DesignSystem.Colors.hairline)
-            .frame(height: 1)
+            .frame(height: 0.5)
+            .padding(.leading, leadingInset)
     }
 }
 
-/// 统一语义徽章（同语义同色同形：10pt medium，h6/v2，4pt 圆角，14% 浅底）
+/// 统一语义徽章（同语义同色同形）
 public struct DSBadge: View {
     let text: String
     let foreground: Color
@@ -155,23 +237,15 @@ public struct DSBadge: View {
     let systemImage: String?
     let dotColor: Color?
 
-    public init(
-        _ text: String,
-        color: Color,
-        systemImage: String? = nil
-    ) {
+    public init(_ text: String, color: Color, systemImage: String? = nil) {
         self.text = text
         self.foreground = color
-        self.background = color.opacity(0.14)
+        self.background = color.opacity(0.13)
         self.systemImage = systemImage
         self.dotColor = nil
     }
 
-    public init(
-        neutral text: String,
-        systemImage: String? = nil,
-        dotColor: Color? = nil
-    ) {
+    public init(neutral text: String, systemImage: String? = nil, dotColor: Color? = nil) {
         self.text = text
         self.foreground = DesignSystem.Colors.textSecondary
         self.background = DesignSystem.Colors.subtleFill
@@ -184,7 +258,7 @@ public struct DSBadge: View {
             if let dotColor {
                 Circle()
                     .fill(dotColor)
-                    .frame(width: DesignSystem.Spacing.dotSize, height: DesignSystem.Spacing.dotSize)
+                    .frame(width: 5, height: 5)
             } else if let systemImage {
                 Image(systemName: systemImage)
                     .font(.system(size: 9, weight: .semibold))
@@ -196,12 +270,12 @@ public struct DSBadge: View {
         .foregroundStyle(foreground)
         .padding(.horizontal, DesignSystem.RowMetrics.badgeHorizontalPadding)
         .padding(.vertical, DesignSystem.RowMetrics.badgeVerticalPadding)
-        .background(background, in: RoundedRectangle(cornerRadius: DesignSystem.RowMetrics.badgeCornerRadius))
+        .background(background, in: RoundedRectangle(cornerRadius: DesignSystem.RowMetrics.badgeCornerRadius, style: .continuous))
         .fixedSize(horizontal: true, vertical: false)
     }
 }
 
-/// 统一版本号过渡展示（等宽、禁止折行，空间不足由名称截断）
+/// 统一版本号过渡展示（等宽、禁止折行；新版本用强调色突出）
 public struct DSVersionTransition: View {
     let current: String
     let latest: String?
@@ -228,14 +302,13 @@ public struct DSVersionTransition: View {
                 .lineLimit(1)
 
             if let latest {
-                Text("→")
-                    .font(DesignSystem.Typography.meta)
+                Image(systemName: "arrow.right")
+                    .font(.system(size: 8, weight: .bold))
                     .foregroundStyle(DesignSystem.Colors.textTertiary)
-                    .lineLimit(1)
 
                 Text(latest)
                     .font(latestFont)
-                    .foregroundStyle(DesignSystem.Colors.textPrimary)
+                    .foregroundStyle(DesignSystem.Colors.accent)
                     .lineLimit(1)
             }
         }
@@ -243,7 +316,334 @@ public struct DSVersionTransition: View {
     }
 }
 
-/// 统一空态 / 错误态基础框架（克制圆标 + 13pt semibold 标题 + 11pt secondary 说明）
+/// 语义化版本跨度：只在两端都能解析为数字段时才给出结论（界面不猜测）
+enum VersionBump {
+    case major, minor, patch
+
+    var label: String {
+        switch self {
+        case .major: return "大版本"
+        case .minor: return "功能更新"
+        case .patch: return "修订"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .major: return DesignSystem.Colors.warning
+        case .minor: return DesignSystem.Colors.accent
+        case .patch: return DesignSystem.Colors.textSecondary
+        }
+    }
+
+    static func between(_ current: String, _ latest: String?) -> VersionBump? {
+        guard let latest else { return nil }
+        func parts(_ v: String) -> [Int]? {
+            let trimmed = v.trimmingCharacters(in: CharacterSet(charactersIn: "vV "))
+            let core = trimmed.split(whereSeparator: { $0 == "-" || $0 == "+" || $0 == "_" || $0 == "," }).first.map(String.init) ?? trimmed
+            let nums = core.split(separator: ".").map { Int($0) }
+            guard !nums.isEmpty, nums.allSatisfy({ $0 != nil }) else { return nil }
+            return nums.compactMap { $0 }
+        }
+        guard let a = parts(current), let b = parts(latest) else { return nil }
+        let get: ([Int], Int) -> Int = { $1 < $0.count ? $0[$1] : 0 }
+        if get(b, 0) > get(a, 0) { return .major }
+        if get(b, 0) < get(a, 0) { return nil }
+        if get(b, 1) > get(a, 1) { return .minor }
+        if get(b, 1) < get(a, 1) { return nil }
+        for idx in 2..<max(a.count, b.count, 3) where get(b, idx) != get(a, idx) {
+            return get(b, idx) > get(a, idx) ? .patch : nil
+        }
+        return nil
+    }
+}
+
+/// 卡片分组标题（小号半粗 + 计数）
+struct DSGroupHeader<Trailing: View>: View {
+    let title: String
+    let count: Int?
+    let systemImage: String?
+    let tint: Color
+    let trailing: Trailing
+
+    init(_ title: String, count: Int? = nil, systemImage: String? = nil, tint: Color = DesignSystem.Colors.textSecondary, @ViewBuilder trailing: () -> Trailing) {
+        self.title = title
+        self.count = count
+        self.systemImage = systemImage
+        self.tint = tint
+        self.trailing = trailing()
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let systemImage {
+                Image(systemName: systemImage)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(tint)
+            }
+            Text(title)
+                .font(DesignSystem.Typography.groupLabel)
+                .foregroundStyle(DesignSystem.Colors.textSecondary)
+            if let count {
+                Text("\(count)")
+                    .font(DesignSystem.Typography.number)
+                    .monospacedDigit()
+                    .foregroundStyle(DesignSystem.Colors.textTertiary)
+            }
+            Spacer(minLength: 8)
+            trailing
+        }
+        .padding(.horizontal, 6)
+        .padding(.bottom, 6)
+    }
+}
+
+extension DSGroupHeader where Trailing == EmptyView {
+    init(_ title: String, count: Int? = nil, systemImage: String? = nil, tint: Color = DesignSystem.Colors.textSecondary) {
+        self.init(title, count: count, systemImage: systemImage, tint: tint) { EmptyView() }
+    }
+}
+
+/// 来源分布条：把待更新/清单数量按生态拆成一条分段胶囊，一眼看出「更新都来自哪里」
+struct DSSourceDistributionBar: View {
+    let segments: [(sourceId: String, count: Int)]
+    var height: CGFloat = 6
+
+    var body: some View {
+        let total = max(1, segments.reduce(0) { $0 + $1.count })
+        GeometryReader { proxy in
+            let spacing: CGFloat = 2
+            let usable = max(0, proxy.size.width - spacing * CGFloat(max(0, segments.count - 1)))
+            HStack(spacing: spacing) {
+                ForEach(segments, id: \.sourceId) { seg in
+                    Capsule(style: .continuous)
+                        .fill(EcosystemTheme.color(for: seg.sourceId))
+                        .frame(width: max(height, usable * CGFloat(seg.count) / CGFloat(total)))
+                }
+            }
+        }
+        .frame(height: height)
+        .clipShape(Capsule(style: .continuous))
+    }
+}
+
+/// 来源图例（色点 + 名称 + 数量）
+struct DSSourceLegendItem: View {
+    let sourceId: String
+    let name: String
+    let count: Int
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Circle()
+                .fill(EcosystemTheme.color(for: sourceId))
+                .frame(width: 7, height: 7)
+            Text(name)
+                .font(DesignSystem.Typography.meta)
+                .foregroundStyle(DesignSystem.Colors.textSecondary)
+            Text("\(count)")
+                .font(DesignSystem.Typography.number)
+                .monospacedDigit()
+                .foregroundStyle(DesignSystem.Colors.textPrimary)
+        }
+        .fixedSize()
+    }
+}
+
+/// 统一搜索框
+struct DSSearchField: View {
+    let placeholder: String
+    @Binding var text: String
+    var width: CGFloat = 220
+    var focus: FocusState<Bool>.Binding?
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(DesignSystem.Colors.textTertiary)
+
+            field
+                .textFieldStyle(.plain)
+                .font(DesignSystem.Typography.body)
+
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(DesignSystem.Colors.textTertiary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("清除搜索")
+            }
+        }
+        .padding(.horizontal, 9)
+        .frame(width: width, height: 28)
+        .background(DesignSystem.Colors.field, in: RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.control, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.control, style: .continuous)
+                .strokeBorder(DesignSystem.Colors.cardStroke, lineWidth: 0.5)
+        )
+    }
+
+    @ViewBuilder
+    private var field: some View {
+        if let focus {
+            TextField(placeholder, text: $text).focused(focus)
+        } else {
+            TextField(placeholder, text: $text)
+        }
+    }
+}
+
+/// 胶囊式分段标签（替代系统 segmented 灰条，选中态白色浮起）
+struct DSPillTabs<Value: Hashable>: View {
+    let options: [(value: Value, title: String, count: Int?)]
+    @Binding var selection: Value
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options, id: \.value) { option in
+                let isOn = option.value == selection
+                Button {
+                    selection = option.value
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(option.title)
+                            .font(DesignSystem.Typography.bodyMedium)
+                        if let count = option.count {
+                            Text("\(count)")
+                                .font(DesignSystem.Typography.number)
+                                .monospacedDigit()
+                                .foregroundStyle(isOn ? DesignSystem.Colors.accent : DesignSystem.Colors.textTertiary)
+                        }
+                    }
+                    .foregroundStyle(isOn ? DesignSystem.Colors.textPrimary : DesignSystem.Colors.textSecondary)
+                    .padding(.horizontal, 12)
+                    .frame(height: 26)
+                    .background {
+                        if isOn {
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(DesignSystem.Colors.card)
+                                .shadow(color: Color.black.opacity(0.08), radius: 1.5, y: 0.5)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(2)
+        .background(DesignSystem.Colors.field, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .fixedSize()
+    }
+}
+
+/// 可选中筛选胶囊（来源 / 手动安装）
+struct DSFilterChip: View {
+    let title: String
+    var count: Int? = nil
+    var dotColor: Color? = nil
+    var systemImage: String? = nil
+    let isOn: Bool
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if let dotColor {
+                    Circle().fill(dotColor).frame(width: 6, height: 6)
+                } else if let systemImage {
+                    Image(systemName: systemImage).font(.system(size: 10, weight: .semibold))
+                }
+                Text(title)
+                    .font(DesignSystem.Typography.meta.weight(.medium))
+                if let count {
+                    Text("\(count)")
+                        .font(DesignSystem.Typography.number)
+                        .monospacedDigit()
+                        .foregroundStyle(isOn ? Color.accentColor : DesignSystem.Colors.textTertiary)
+                }
+            }
+            .foregroundStyle(isOn ? DesignSystem.Colors.textPrimary : DesignSystem.Colors.textSecondary)
+            .padding(.horizontal, 10)
+            .frame(height: 24)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(isOn ? Color.accentColor.opacity(0.14) : (isHovered ? DesignSystem.Colors.rowHoverBackground : DesignSystem.Colors.card))
+            )
+            .overlay(
+                Capsule(style: .continuous)
+                    .strokeBorder(isOn ? Color.accentColor.opacity(0.45) : DesignSystem.Colors.cardStroke, lineWidth: isOn ? 1 : 0.5)
+            )
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+    }
+}
+
+/// 主操作胶囊按钮样式（行内「更新」等）：实心强调色，常驻可见，不再靠悬停盲找
+struct DSCapsuleButtonStyle: ButtonStyle {
+    enum Kind { case prominent, secondary, destructive }
+    var kind: Kind = .prominent
+    var compact: Bool = true
+
+    func makeBody(configuration: Configuration) -> some View {
+        CapsuleBody(configuration: configuration, kind: kind, compact: compact)
+    }
+
+    private struct CapsuleBody: View {
+        let configuration: ButtonStyleConfiguration
+        let kind: Kind
+        let compact: Bool
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            configuration.label
+                .font(compact ? DesignSystem.Typography.meta.weight(.semibold) : DesignSystem.Typography.bodyBold)
+                .lineLimit(1)
+                .foregroundStyle(foreground)
+                .padding(.horizontal, compact ? 12 : 16)
+                .frame(minHeight: compact ? 24 : 32)
+                .background(Capsule(style: .continuous).fill(fill))
+                .overlay(Capsule(style: .continuous).strokeBorder(stroke, lineWidth: 0.5))
+                .opacity(isEnabled ? (configuration.isPressed ? 0.78 : 1) : 0.45)
+                .contentShape(Capsule())
+                .fixedSize()
+        }
+
+        private var foreground: Color {
+            switch kind {
+            case .prominent: return .white
+            case .secondary: return DesignSystem.Colors.textPrimary
+            case .destructive: return DesignSystem.Colors.error
+            }
+        }
+
+        private var fill: Color {
+            switch kind {
+            case .prominent: return Color.accentColor
+            case .secondary: return DesignSystem.Colors.field
+            case .destructive: return DesignSystem.Colors.error.opacity(0.10)
+            }
+        }
+
+        private var stroke: Color {
+            switch kind {
+            case .prominent: return Color.white.opacity(0.18)
+            case .secondary: return DesignSystem.Colors.cardStroke
+            case .destructive: return DesignSystem.Colors.error.opacity(0.25)
+            }
+        }
+    }
+}
+
+/// 统一空态 / 错误态
 public struct DSEmptyStateView<Action: View>: View {
     public enum Style {
         case neutral(systemImage: String)
@@ -271,13 +671,13 @@ public struct DSEmptyStateView<Action: View>: View {
 
     public var body: some View {
         VStack(spacing: DesignSystem.Spacing.m) {
-            Spacer()
+            Spacer(minLength: 0)
 
             emblem
 
-            VStack(spacing: DesignSystem.Spacing.xs) {
+            VStack(spacing: 5) {
                 Text(title)
-                    .font(DesignSystem.Typography.headline)
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(DesignSystem.Colors.textPrimary)
 
                 if let subtitle, !subtitle.isEmpty {
@@ -285,80 +685,45 @@ public struct DSEmptyStateView<Action: View>: View {
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textSecondary)
                         .multilineTextAlignment(.center)
-                        .frame(maxWidth: 320)
+                        .frame(maxWidth: 340)
                 }
             }
 
             action
 
-            Spacer()
-            Spacer()
+            Spacer(minLength: 0)
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, DesignSystem.Spacing.xl)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    @ViewBuilder
-    private var emblem: some View {
+    private var tint: Color {
         switch style {
-        case .neutral(let symbol):
-            ZStack {
-                Circle()
-                    .fill(DesignSystem.Colors.subtleFill)
-                    .overlay(
-                        Circle()
-                            .strokeBorder(DesignSystem.Colors.hairline, lineWidth: 0.5)
-                    )
-                    .frame(width: 44, height: 44)
-                Image(systemName: symbol)
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(DesignSystem.Colors.textSecondary)
-            }
-        case .success(let symbol):
-            ZStack {
-                Circle()
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 0.20, green: 0.78, blue: 0.46),
-                                Color(red: 0.12, green: 0.64, blue: 0.36)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .frame(width: 46, height: 46)
-                    .shadow(color: DesignSystem.Colors.success.opacity(0.20), radius: 6, y: 2)
-                Image(systemName: symbol)
-                    .font(.system(size: 19, weight: .bold))
-                    .foregroundStyle(Color.white)
-            }
-        case .warning(let symbol):
-            ZStack {
-                Circle()
-                    .fill(DesignSystem.Colors.warning.opacity(0.15))
-                    .overlay(
-                        Circle()
-                            .strokeBorder(DesignSystem.Colors.warning.opacity(0.28), lineWidth: 0.5)
-                    )
-                    .frame(width: 46, height: 46)
-                Image(systemName: symbol)
-                    .font(.system(size: 19, weight: .semibold))
-                    .foregroundStyle(DesignSystem.Colors.warning)
-            }
-        case .error(let symbol):
-            ZStack {
-                Circle()
-                    .fill(DesignSystem.Colors.error.opacity(0.14))
-                    .overlay(
-                        Circle()
-                            .strokeBorder(DesignSystem.Colors.error.opacity(0.26), lineWidth: 0.5)
-                    )
-                    .frame(width: 46, height: 46)
-                Image(systemName: symbol)
-                    .font(.system(size: 19, weight: .semibold))
-                    .foregroundStyle(DesignSystem.Colors.error)
-            }
+        case .neutral: return DesignSystem.Colors.textSecondary
+        case .success: return DesignSystem.Colors.success
+        case .warning: return DesignSystem.Colors.warning
+        case .error: return DesignSystem.Colors.error
+        }
+    }
+
+    private var symbol: String {
+        switch style {
+        case .neutral(let s), .success(let s), .warning(let s), .error(let s): return s
+        }
+    }
+
+    private var emblem: some View {
+        ZStack {
+            Circle()
+                .fill(tint.opacity(0.10))
+                .frame(width: 72, height: 72)
+            Circle()
+                .fill(tint.opacity(0.14))
+                .frame(width: 50, height: 50)
+            Image(systemName: symbol)
+                .font(.system(size: 21, weight: .semibold))
+                .foregroundStyle(tint)
         }
     }
 }
@@ -371,96 +736,71 @@ public extension DSEmptyStateView where Action == EmptyView {
     }
 }
 
-/// 生态色板与视觉设计 Tokens（原 Theme.swift，已迁移至 DesignSystem 以消除死文件）
+/// 生态色板与来源映射
 public enum EcosystemTheme {
-    // MARK: - 全局唯一强调色（系统蓝）
     public static let systemAccent = DesignSystem.Colors.accent
 
-    // MARK: - 生态色板（每源一对渐变色：Homebrew 琥珀系、npm 红系、AppStore 蓝系、gem 宝石红系、uv 黄系、独立应用中性灰蓝系）
-    public static let homebrew = Color(red: 0.94, green: 0.58, blue: 0.16) // Homebrew 琥珀
-    public static let appStore = Color(red: 0.08, green: 0.48, blue: 0.98) // App Store 蓝
-    public static let apps = Color(red: 0.20, green: 0.55, blue: 0.95)     // Sparkle 应用 蓝
-    public static let npm = Color(red: 0.82, green: 0.18, blue: 0.22)      // npm 红
-    public static let pip = Color(red: 0.95, green: 0.77, blue: 0.18)      // pip/uv 黄
-    public static let cargo = Color(red: 0.83, green: 0.43, blue: 0.18)    // Cargo 橙棕
-    public static let gem = Color(red: 0.76, green: 0.12, blue: 0.28)      // RubyGems 宝石红
-    public static let standalone = Color(red: 0.45, green: 0.55, blue: 0.65) // 游离应用 灰蓝
+    // MARK: - 生态色板（只用于色点 / 分布条 / 命令行图标砖的识别色，不做大面积铺色）
+    public static let homebrew = Color(red: 0.93, green: 0.58, blue: 0.20)
+    public static let appStore = Color(red: 0.10, green: 0.50, blue: 0.98)
+    public static let apps = Color(red: 0.36, green: 0.42, blue: 0.95)
+    public static let npm = Color(red: 0.86, green: 0.22, blue: 0.24)
+    public static let pip = Color(red: 0.86, green: 0.68, blue: 0.10)
+    public static let cargo = Color(red: 0.80, green: 0.42, blue: 0.20)
+    public static let gem = Color(red: 0.78, green: 0.16, blue: 0.34)
+    public static let standalone = Color(red: 0.45, green: 0.55, blue: 0.65)
     public static let fallback = Color.secondary
 
-    // MARK: - 主题渐变（主数字 / 环仪表盘主色系）
     public static let heroGradient = LinearGradient(
         colors: [Color(red: 0.15, green: 0.55, blue: 0.98), Color(red: 0.05, green: 0.38, blue: 0.86)],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
 
-    // MARK: - 尺寸与圆角 Tokens（严格对齐 DesignSystem）
     public static let rowHeight: CGFloat = DesignSystem.Spacing.rowHeight
     public static let iconSize: CGFloat = DesignSystem.Spacing.iconSize
     public static let dotSize: CGFloat = DesignSystem.Spacing.dotSize
-    public static let cardCornerRadius: CGFloat = DesignSystem.CornerRadius.card       // 20
-    public static let iconTileCornerRadius: CGFloat = DesignSystem.CornerRadius.tile   // 8
-    public static let heroCornerRadius: CGFloat = DesignSystem.CornerRadius.card       // 20
+    public static let cardCornerRadius: CGFloat = DesignSystem.CornerRadius.card
+    public static let iconTileCornerRadius: CGFloat = DesignSystem.CornerRadius.tile
+    public static let heroCornerRadius: CGFloat = DesignSystem.CornerRadius.card
 
-    /// 获取更新源对应的标准生态主色
+    /// 更新源对应的生态识别色
     public static func color(for providerId: String) -> Color {
         switch providerId.lowercased() {
-        case "brew", "homebrew", "brew-formula", "brew-cask":
+        case "brew", "homebrew", "brew-formula", "brew-cask", "homebrew formula", "homebrew cask":
             return homebrew
         case "mas", "appstore", "app store":
             return appStore
-        case "apps":
+        case "apps", "应用":
             return apps
         case "npm", "pnpm", "yarn", "bun":
             return npm
-        case "pip", "pipx", "uv", "python":
+        case "pip", "pipx", "uv", "python", "pip / uv":
             return pip
         case "cargo", "rust":
             return cargo
         case "gem", "rubygems", "ruby":
             return gem
-        case "standalone", "app":
+        case "standalone", "app", "手动安装":
             return standalone
         default:
             return fallback
         }
     }
 
-    /// 获取更新源对应的渐变色对 (start, end)
+    /// 生态渐变色对 (start, end)
     public static func gradientColors(for providerId: String) -> (Color, Color) {
-        switch providerId.lowercased() {
-        case "brew", "homebrew", "brew-formula", "brew-cask":
-            return (Color(red: 0.98, green: 0.65, blue: 0.16), Color(red: 0.85, green: 0.44, blue: 0.08))
-        case "mas", "appstore", "app store":
-            return (Color(red: 0.20, green: 0.58, blue: 1.00), Color(red: 0.05, green: 0.38, blue: 0.88))
-        case "apps":
-            return (Color(red: 0.30, green: 0.62, blue: 0.98), Color(red: 0.12, green: 0.44, blue: 0.86))
-        case "npm", "pnpm", "yarn", "bun":
-            return (Color(red: 0.95, green: 0.30, blue: 0.30), Color(red: 0.78, green: 0.14, blue: 0.16))
-        case "pip", "pipx", "uv", "python":
-            return (Color(red: 0.98, green: 0.78, blue: 0.18), Color(red: 0.86, green: 0.60, blue: 0.06))
-        case "cargo", "rust":
-            return (Color(red: 0.92, green: 0.50, blue: 0.22), Color(red: 0.74, green: 0.34, blue: 0.12))
-        case "gem", "rubygems", "ruby":
-            return (Color(red: 0.90, green: 0.20, blue: 0.40), Color(red: 0.68, green: 0.08, blue: 0.24))
-        case "standalone", "app":
-            return (Color(red: 0.52, green: 0.62, blue: 0.74), Color(red: 0.38, green: 0.48, blue: 0.60))
-        default:
-            return (Color(red: 0.55, green: 0.55, blue: 0.62), Color(red: 0.40, green: 0.40, blue: 0.46))
-        }
+        let base = color(for: providerId)
+        return (base.opacity(0.95), base)
     }
 
-    /// 获取生态渐变（从左上到右下）
+    /// 生态渐变
     public static func gradient(for providerId: String) -> LinearGradient {
         let (start, end) = gradientColors(for: providerId)
-        return LinearGradient(
-            colors: [start, end],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
+        return LinearGradient(colors: [start, end], startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
-    /// 获取生态源的用户友好展示名称
+    /// 生态源的用户友好展示名称（返回值被测试与 Provider 依赖，禁止修改）
     public static func displayName(for providerId: String) -> String {
         switch providerId.lowercased() {
         case "brew", "homebrew":
@@ -488,54 +828,62 @@ public enum EcosystemTheme {
         }
     }
 
-    /// 获取生态图标砖 SF Symbol 图标名
+    /// 生态 SF Symbol（命令行图标砖角标 / 检查器来源标识）
     public static func symbol(for providerId: String, kind: Kind) -> String {
         switch providerId.lowercased() {
         case "apps":
             return "macwindow"
         case "mas", "appstore", "app store":
-            return "arrow.down.app.fill"
+            return "bag.fill"
         case "brew", "homebrew", "brew-formula", "brew-cask":
             switch kind {
-            case .formula, .cli:
-                return "terminal.fill"
-            case .cask, .app:
-                return "macwindow"
-            case .mas:
-                return "arrow.down.app.fill"
+            case .formula, .cli: return "mug.fill"
+            case .cask, .app: return "macwindow"
+            case .mas: return "bag.fill"
             }
         case "npm":
             return "shippingbox.fill"
         case "pip", "pipx", "uv":
-            return "puzzlepiece.fill"
+            return "puzzlepiece.extension.fill"
         case "cargo":
-            return "cube.box.fill"
+            return "gearshape.2.fill"
         case "gem":
             return "suit.diamond.fill"
         default:
             switch kind {
-            case .formula, .cli:
-                return "terminal.fill"
-            case .cask, .app:
-                return "macwindow"
-            case .mas:
-                return "arrow.down.app.fill"
+            case .formula, .cli: return "terminal.fill"
+            case .cask, .app: return "macwindow"
+            case .mas: return "bag.fill"
             }
         }
     }
 
-    /// 获取命令行工具的 1-2 字母 Monogram 简称
+    /// 按来源 ID（不区分 Kind）取生态符号
+    static func sourceSymbol(for sourceId: String) -> String {
+        switch sourceId.lowercased() {
+        case "brew", "homebrew", "brew-formula": return "mug.fill"
+        case "brew-cask": return "macwindow"
+        case "mas", "appstore", "app store": return "bag.fill"
+        case "npm": return "shippingbox.fill"
+        case "pip", "pipx", "uv": return "puzzlepiece.extension.fill"
+        case "cargo": return "gearshape.2.fill"
+        case "gem": return "suit.diamond.fill"
+        default: return "terminal.fill"
+        }
+    }
+
+    /// 命令行工具的 1-2 字母 Monogram 简称
     public static func monogram(for name: String) -> String {
         let clean = name.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
-        let parts = clean.split(separator: "-").filter { !$0.isEmpty }
+        let parts = clean.split(whereSeparator: { $0 == "-" || $0 == "_" || $0 == "." || $0 == "/" || $0 == "@" }).filter { !$0.isEmpty }
         if parts.count >= 2 {
             let first = parts[0].prefix(1)
             let second = parts[1].prefix(1)
-            return "\(first)\(second)".uppercased()
+            return "\(first)\(second)".lowercased()
         } else if clean.count >= 2 {
-            return String(clean.prefix(2)).uppercased()
+            return String(clean.prefix(2)).lowercased()
         } else if clean.count == 1 {
-            return clean.uppercased()
+            return clean.lowercased()
         }
         return ">"
     }

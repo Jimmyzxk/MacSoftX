@@ -1,5 +1,10 @@
 import SwiftUI
 
+/// 「待更新」页
+///
+/// 结构：顶部概览卡（剩余数 + 来源分布 + 全部更新）→ 告警卡 → 按「能否一键完成」分组的内嵌卡片列表。
+/// 分组让用户不用逐行判断：上面一组点「全部更新」即可，下面一组需要自己去应用里/终端里处理，
+/// 本次已处理的项沉到最后并保留结果（成功是绿色，交给应用自更新是中性紫色，绝不混同）。
 public struct ScanListView: View {
     @ObservedObject var appState: AppState
     private let inventoryService: InventoryService?
@@ -9,7 +14,6 @@ public struct ScanListView: View {
     @Binding var selectedItemId: String?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.openWindow) private var openWindow
     @State private var hasAppeared: Bool = false
     @State private var copiedMasCommand: Bool = false
     @State private var isMasNoticeDismissed: Bool = false
@@ -31,67 +35,72 @@ public struct ScanListView: View {
         self._selectedItemId = selectedItemId
     }
 
-    private var filteredItems: [UpdateItem] {
-        appState.items.filter { item in
-            // 分段过滤
-            let matchesCategory: Bool
-            switch categoryFilter {
-            case .all:
-                matchesCategory = true
-            case .app:
-                matchesCategory = (item.kind == .cask || item.kind == .mas || item.kind == .app)
-            case .cli:
-                matchesCategory = (item.kind == .formula || item.kind == .cli)
+    // MARK: - 过滤与分组
+
+    static func filter(_ items: [UpdateItem], searchText: String, category: CategoryFilter, sort: SortOrder) -> [UpdateItem] {
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return items.filter { item in
+            let isAppKind = item.kind == .cask || item.kind == .mas || item.kind == .app
+            switch category {
+            case .all: break
+            case .app: guard isAppKind else { return false }
+            case .cli: guard !isAppKind else { return false }
             }
-
-            // 搜索过滤（支持软件名、源 ID、源展示名、路径及类型名称）
-            let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-            let matchesSearch: Bool
-            if q.isEmpty {
-                matchesSearch = true
-            } else {
-                let sourceDisplay = EcosystemTheme.displayName(for: item.providerId)
-                let matchesKind: Bool
-                if (item.kind == .app || item.kind == .cask || item.kind == .mas) && ("应用".localizedCaseInsensitiveContains(q) || "app".localizedCaseInsensitiveContains(q)) {
-                    matchesKind = true
-                } else if (item.kind == .formula || item.kind == .cli) && ("命令行".localizedCaseInsensitiveContains(q) || "cli".localizedCaseInsensitiveContains(q)) {
-                    matchesKind = true
-                } else {
-                    matchesKind = false
-                }
-
-                matchesSearch = item.name.localizedCaseInsensitiveContains(q) ||
-                    item.providerId.localizedCaseInsensitiveContains(q) ||
-                    sourceDisplay.localizedCaseInsensitiveContains(q) ||
-                    matchesKind ||
-                    (item.externalId?.localizedCaseInsensitiveContains(q) ?? false)
-            }
-
-            return matchesCategory && matchesSearch
+            guard !q.isEmpty else { return true }
+            let matchesKind = isAppKind
+                ? ("应用".localizedCaseInsensitiveContains(q) || "app".localizedCaseInsensitiveContains(q))
+                : ("命令行".localizedCaseInsensitiveContains(q) || "cli".localizedCaseInsensitiveContains(q))
+            return item.name.localizedCaseInsensitiveContains(q) ||
+                item.providerId.localizedCaseInsensitiveContains(q) ||
+                EcosystemTheme.displayName(for: item.providerId).localizedCaseInsensitiveContains(q) ||
+                matchesKind ||
+                (item.externalId?.localizedCaseInsensitiveContains(q) ?? false)
         }
         .sorted { first, second in
-            switch sortOrder {
+            switch sort {
             case .name:
                 return first.name.localizedStandardCompare(second.name) == .orderedAscending
             case .source:
-                if first.providerId != second.providerId {
-                    return first.providerId < second.providerId
-                }
+                if first.providerId != second.providerId { return first.providerId < second.providerId }
                 return first.name.localizedStandardCompare(second.name) == .orderedAscending
             case .version:
-                return (first.latestVersion ?? "") > (second.latestVersion ?? "")
+                return (first.latestVersion ?? "").localizedStandardCompare(second.latestVersion ?? "") == .orderedDescending
             }
         }
     }
 
+    /// 能否走「全部更新」直接完成（与 AppState.updateAll 的筛选口径保持一致）
+    static func canDirectUpdate(_ item: UpdateItem) -> Bool {
+        guard !item.needsSudo, !item.requiresLogin, !item.isSystemComponent else { return false }
+        if item.providerId == "apps" && (item.caskToken == nil || item.caskToken?.isEmpty == true) { return false }
+        return true
+    }
+
+    private var filteredItems: [UpdateItem] {
+        Self.filter(appState.items, searchText: searchText, category: categoryFilter, sort: sortOrder)
+    }
+
+    private func isCompleted(_ item: UpdateItem) -> Bool {
+        switch appState.updateStatuses[item.id] {
+        case .success, .handoff: return true
+        default: return false
+        }
+    }
+
+    private var directGroup: [UpdateItem] {
+        filteredItems.filter { !isCompleted($0) && Self.canDirectUpdate($0) }
+    }
+
+    private var attentionGroup: [UpdateItem] {
+        filteredItems.filter { !isCompleted($0) && !Self.canDirectUpdate($0) }
+    }
+
+    private var completedGroup: [UpdateItem] {
+        filteredItems.filter { isCompleted($0) }
+    }
+
     private var updatableCount: Int {
-        appState.pendingItems.filter { item in
-            guard !item.needsSudo, !item.requiresLogin else { return false }
-            if item.providerId == "apps" && (item.caskToken == nil || item.caskToken?.isEmpty == true) {
-                return false
-            }
-            return true
-        }.count
+        appState.pendingItems.filter { Self.canDirectUpdate($0) }.count
     }
 
     private var detectedMasAppsCount: Int {
@@ -103,79 +112,61 @@ public struct ScanListView: View {
         return ToolPaths.mas() == nil
     }
 
+    private var visibleErrors: [(providerId: String, message: String)] {
+        appState.lastErrors
+            .filter { !appState.scanningProviders.contains($0.key) }
+            .sorted { $0.key < $1.key }
+            .map { (providerId: $0.key, message: $0.value) }
+    }
+
+    // MARK: - Body
+
     public var body: some View {
-        VStack(spacing: 0) {
-            // MARK: - mas 未安装提示横幅（检测到 App Store 应用但未安装 mas）
-            if shouldShowMasBanner {
-                masMissingBanner
-            }
-
-            // MARK: - 错误细横幅（内容区顶部通栏细带，扫描中的源不显示错误）
-            if !appState.errorBannerDismissed && !visibleErrors.isEmpty {
-                errorBanner
-            }
-
-            // MARK: - 扫描中提示（渐进式：正在扫描 npm、gem…）
-            if !appState.scanningProviders.isEmpty {
-                scanningIndicator
-            }
-
-            // MARK: - 可更新提示与一键全部更新操作条
-            if updatableCount > 0 {
-                batchActionBar
-            }
-
-            // MARK: - 列表主体（行间无分割线，2pt 间距，docs/09 §4）
+        Group {
             if appState.isLoading && appState.items.isEmpty {
-                VStack(spacing: DesignSystem.Spacing.m) {
-                    ProgressView()
-                    Text("扫描中…")
-                        .font(DesignSystem.Typography.meta)
-                        .foregroundStyle(DesignSystem.Colors.textSecondary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                scanningState
             } else if appState.items.isEmpty {
-                // 状态诚实性：全源失败 ≠ 全部最新。errors 非空时显示失败态而非绿色勾。
-                if !appState.lastErrors.isEmpty {
-                    allSourcesFailedState
-                } else if appState.canShowLatest {
-                    compactCelebrationState
-                } else {
-                    Text("尚未完成扫描")
+                VStack(spacing: 0) {
+                    noticeStack
+                        .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
+                    // 状态诚实性：全源失败 ≠ 全部最新。errors 非空时显示失败态而非绿色勾。
+                    if !appState.lastErrors.isEmpty {
+                        allSourcesFailedState
+                    } else if appState.canShowLatest {
+                        upToDateState
+                    } else {
+                        notScannedState
+                    }
                 }
-            } else if filteredItems.isEmpty {
-                searchEmptyState
             } else {
                 ScrollView {
-                    LazyVStack(spacing: DesignSystem.Spacing.rowSpacing) {
-                        ForEach(filteredItems) { item in
-                            ScanRowView(
-                                item: item,
-                                appState: appState,
-                                isSelected: selectedItemId == item.id,
-                                onSelect: {
-                                    selectedItemId = item.id
-                                    appState.pendingDetail = .scan(item: item)
-                                    WindowManager.openOrFocusDetailWindow(openWindow: openWindow)
-                                },
-                                onDetail: {
-                                    selectedItemId = item.id
-                                    appState.pendingDetail = .scan(item: item)
-                                    WindowManager.openOrFocusDetailWindow(openWindow: openWindow)
-                                }
-                            )
+                    VStack(alignment: .leading, spacing: 18) {
+                        summaryCard
+                        noticeStack
+
+                        if filteredItems.isEmpty {
+                            searchEmptyState
+                                .frame(height: 260)
+                        } else {
+                            if !directGroup.isEmpty {
+                                itemGroup(title: "可一键更新", systemImage: "bolt.fill", tint: DesignSystem.Colors.accent, items: directGroup)
+                            }
+                            if !attentionGroup.isEmpty {
+                                itemGroup(title: "需要你来处理", systemImage: "hand.raised.fill", tint: DesignSystem.Colors.warning, items: attentionGroup)
+                            }
+                            if !completedGroup.isEmpty {
+                                itemGroup(title: "本次已处理", systemImage: "checkmark.circle.fill", tint: DesignSystem.Colors.textTertiary, items: completedGroup)
+                            }
                         }
                     }
-                    .padding(DesignSystem.Spacing.listOuterPadding)
+                    .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
+                    .padding(.bottom, 24)
                 }
             }
         }
-        .background(Color(nsColor: .windowBackgroundColor))
         .alert("安装 mas 命令行工具", isPresented: $masInstaller.showConfirmDialog) {
             Button("开始安装") {
-                Task {
-                    await masInstaller.runInstall(appState: appState)
-                }
+                Task { await masInstaller.runInstall(appState: appState) }
             }
             Button("取消", role: .cancel) {}
         } message: {
@@ -198,94 +189,264 @@ public struct ScanListView: View {
         }
     }
 
-    // MARK: - mas 未安装提示横幅（检测到 App Store 应用但未安装 mas）
-    private var masMissingBanner: some View {
-        HStack(spacing: DesignSystem.Spacing.s) {
-            Image(systemName: "app.badge.checkmark")
-                .foregroundStyle(DesignSystem.Colors.accent)
-                .font(DesignSystem.Typography.meta)
+    // MARK: - 分组卡片
 
-            Text("检测到 \(detectedMasAppsCount) 个 App Store 应用，安装 mas 后可管理更新")
-                .font(DesignSystem.Typography.meta)
-                .foregroundStyle(DesignSystem.Colors.textPrimary)
-                .lineLimit(1)
-
-            Text("brew install mas")
-                .font(DesignSystem.Typography.version)
-                .foregroundStyle(DesignSystem.Colors.textSecondary)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, DesignSystem.RowMetrics.badgeHorizontalPadding)
-                .padding(.vertical, DesignSystem.RowMetrics.badgeVerticalPadding)
-                .background(DesignSystem.Colors.subtleFill, in: RoundedRectangle(cornerRadius: DesignSystem.RowMetrics.badgeCornerRadius))
-
-            Button(copiedMasCommand ? "已复制" : "复制命令") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString("brew install mas", forType: .string)
-                copiedMasCommand = true
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                    copiedMasCommand = false
+    private func itemGroup(title: String, systemImage: String, tint: Color, items: [UpdateItem]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            DSGroupHeader(title, count: items.count, systemImage: systemImage, tint: tint)
+            LazyVStack(spacing: 0) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    if index > 0 { DSHairline(leadingInset: 64) }
+                    ScanRowView(
+                        item: item,
+                        appState: appState,
+                        isSelected: selectedItemId == item.id && appState.pendingDetail != nil,
+                        onSelect: { inspect(item) },
+                        onDetail: { inspect(item) }
+                    )
                 }
             }
-            .buttonStyle(.bordered)
-            .controlSize(.mini)
-
-            Button {
-                masInstaller.promptInstall()
-            } label: {
-                if masInstaller.isInstalling {
-                    HStack(spacing: 3) {
-                        ProgressView().controlSize(.mini)
-                        Text("安装中…")
-                    }
-                } else {
-                    Text("安装 mas")
-                }
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(DesignSystem.Colors.accent)
-            .controlSize(.mini)
-            .disabled(masInstaller.isInstalling)
-
-            Spacer(minLength: 4)
-
-            Button {
-                isMasNoticeDismissed = true
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(DesignSystem.Colors.textTertiary)
-                    .frame(width: 22, height: 22)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("关闭提示")
-            .accessibilityLabel("关闭提示")
+            .dsCard()
         }
-        .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
-        .padding(.vertical, 7)
-        .background(DesignSystem.Colors.accent.opacity(0.08))
-        .overlay(alignment: .bottom) { DSHairline() }
     }
 
-    // MARK: - 可见错误（过滤扫描中的源）
-    private var visibleErrors: [(providerId: String, message: String)] {
-        appState.lastErrors
-            .filter { !appState.scanningProviders.contains($0.key) }
-            .sorted { $0.key < $1.key }
-            .map { (providerId: $0.key, message: $0.value) }
+    private func inspect(_ item: UpdateItem) {
+        selectedItemId = item.id
+        withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.88)) {
+            appState.pendingDetail = .scan(item: item)
+        }
     }
 
-    private func friendlyErrorMessage(providerId: String, raw: String) -> String {
+    // MARK: - 概览卡
+
+    private var breakdownSegments: [(sourceId: String, count: Int)] {
+        appState.ecosystemBreakdown
+            .map { (sourceId: $0.providerId, count: $0.count) }
+            .sorted { $0.count > $1.count }
+    }
+
+    private var summaryCard: some View {
+        HStack(alignment: .center, spacing: 24) {
+            if appState.isUpdatingAll, let prog = appState.updateAllProgress, prog.total > 0 {
+                batchProgressSummary(prog)
+            } else {
+                pendingSummary
+            }
+
+            Spacer(minLength: 12)
+
+            VStack(alignment: .trailing, spacing: 8) {
+                Button {
+                    Task { await appState.updateAll() }
+                } label: {
+                    HStack(spacing: 7) {
+                        if appState.isUpdatingAll {
+                            ProgressView().controlSize(.small).tint(.white)
+                            Text("正在更新…")
+                        } else {
+                            Image(systemName: "arrow.down.circle.fill")
+                            Text("全部更新")
+                            if updatableCount > 0 {
+                                Text("\(updatableCount)")
+                                    .monospacedDigit()
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1)
+                                    .background(Capsule().fill(Color.white.opacity(0.22)))
+                            }
+                        }
+                    }
+                }
+                .buttonStyle(DSCapsuleButtonStyle(kind: .prominent, compact: false))
+                .disabled(appState.isUpdatingAll || updatableCount == 0)
+                .help("按顺序逐项更新可直接处理的软件；需管理员、需登录、系统组件和需在应用内更新的项目会被跳过")
+
+                Text(batchFootnote)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(DesignSystem.Colors.textTertiary)
+                    .multilineTextAlignment(.trailing)
+                    .lineLimit(2)
+                    .frame(maxWidth: 220, alignment: .trailing)
+            }
+        }
+        .padding(20)
+        .background(
+            RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.card, style: .continuous)
+                .fill(DesignSystem.Colors.card)
+                .overlay(
+                    // 概览卡专属：右上角极淡的强调色光晕，让它与普通列表卡区分开
+                    RadialGradient(
+                        colors: [Color.accentColor.opacity(0.10), .clear],
+                        center: .topTrailing,
+                        startRadius: 0,
+                        endRadius: 340
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.card, style: .continuous))
+                )
+                .shadow(color: DesignSystem.Colors.cardShadow, radius: 3, y: 1)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.card, style: .continuous)
+                .strokeBorder(DesignSystem.Colors.cardStroke, lineWidth: 0.5)
+        )
+    }
+
+    private var batchFootnote: String {
+        let skipped = appState.pendingItems.count - updatableCount
+        if updatableCount == 0 && skipped > 0 { return "剩余项目都需要在应用内或终端中处理" }
+        if skipped > 0 { return "另有 \(skipped) 项需要你手动处理，不会被批量更新" }
+        return "逐项执行，失败的项目可单独重试"
+    }
+
+    @ViewBuilder
+    private var pendingSummary: some View {
+        let remaining = appState.remainingCount
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("\(remaining)")
+                    .font(DesignSystem.Typography.metricHero)
+                    .monospacedDigit()
+                    .foregroundStyle(remaining > 0 ? DesignSystem.Colors.textPrimary : DesignSystem.Colors.textSecondary)
+                    .contentTransition(.numericText())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(remaining > 0 ? "项更新可用" : "项待处理")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(DesignSystem.Colors.textPrimary)
+                    Text(summaryDetail)
+                        .font(DesignSystem.Typography.meta)
+                        .foregroundStyle(DesignSystem.Colors.textSecondary)
+                        .monospacedDigit()
+                }
+            }
+
+            if remaining > 0 {
+                VStack(alignment: .leading, spacing: 8) {
+                    DSSourceDistributionBar(segments: breakdownSegments, height: 6)
+                        .frame(maxWidth: 380)
+                    HStack(spacing: 14) {
+                        ForEach(breakdownSegments.prefix(6), id: \.sourceId) { seg in
+                            DSSourceLegendItem(sourceId: seg.sourceId, name: EcosystemTheme.displayName(for: seg.sourceId), count: seg.count)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var summaryDetail: String {
+        let remaining = appState.remainingCount
+        if remaining == 0 {
+            // 本次列表全部处理完毕；不等于「全部最新」，所以只陈述事实
+            let done = completedGroup.count
+            return done > 0 ? "本次列出的 \(done) 项均已处理" : "当前列表没有需要处理的项目"
+        }
+        let attention = appState.pendingItems.count - updatableCount
+        if attention > 0 {
+            return "\(updatableCount) 项可一键完成 · \(attention) 项需手动处理"
+        }
+        return "全部可以一键完成"
+    }
+
+    private func batchProgressSummary(_ prog: (current: Int, total: Int, currentItemName: String)) -> some View {
+        HStack(spacing: 16) {
+            ZStack {
+                Circle()
+                    .stroke(DesignSystem.Colors.field, lineWidth: 6)
+                Circle()
+                    .trim(from: 0, to: CGFloat(max(0, prog.current - 1)) / CGFloat(prog.total) + 0.5 / CGFloat(prog.total))
+                    .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: prog.current)
+                Text("\(prog.current)/\(prog.total)")
+                    .font(.system(size: 13, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+            }
+            .frame(width: 58, height: 58)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("正在更新 \(prog.currentItemName)")
+                    .font(.system(size: 15, weight: .semibold))
+                    .lineLimit(1)
+                Text("第 \(prog.current) 项，共 \(prog.total) 项 · 每项完成后会在下方列表实时标记结果")
+                    .font(DesignSystem.Typography.meta)
+                    .foregroundStyle(DesignSystem.Colors.textSecondary)
+                    .monospacedDigit()
+                    .lineLimit(2)
+            }
+        }
+    }
+
+    // MARK: - 告警与提示
+
+    @ViewBuilder
+    private var noticeStack: some View {
+        VStack(spacing: 10) {
+            if !appState.errorBannerDismissed && !visibleErrors.isEmpty {
+                errorBanner
+            }
+            if !appState.scanningProviders.isEmpty && !appState.items.isEmpty {
+                scanningStrip
+            }
+            if shouldShowMasBanner {
+                masMissingBanner
+            }
+        }
+    }
+
+    private var errorBanner: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(DesignSystem.Colors.warning)
+                .padding(.top, 1)
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text("\(visibleErrors.count) 个来源未完成扫描，下面的列表可能不完整")
+                    .font(DesignSystem.Typography.bodyBold)
+                    .foregroundStyle(DesignSystem.Colors.textPrimary)
+                ForEach(visibleErrors, id: \.providerId) { error in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Circle()
+                            .fill(EcosystemTheme.color(for: error.providerId))
+                            .frame(width: 5, height: 5)
+                            .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+                        Text(Self.friendlyErrorMessage(providerId: error.providerId, raw: error.message))
+                            .font(DesignSystem.Typography.meta)
+                            .foregroundStyle(DesignSystem.Colors.textSecondary)
+                            .lineLimit(2)
+                    }
+                }
+            }
+
+            Spacer(minLength: 8)
+
+            VStack(alignment: .trailing, spacing: 6) {
+                Button("重新扫描") {
+                    Task { await appState.reloadAll() }
+                }
+                .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
+                .disabled(appState.isLoading)
+
+                // 只收起横幅，不清空 lastErrors：「已是最新」等结论仍按真实错误判断
+                Button("暂时隐藏") {
+                    appState.errorBannerDismissed = true
+                }
+                .buttonStyle(.plain)
+                .font(DesignSystem.Typography.meta)
+                .foregroundStyle(DesignSystem.Colors.textTertiary)
+            }
+        }
+        .padding(14)
+        .dsTintedCard(DesignSystem.Colors.warning)
+    }
+
+    static func friendlyErrorMessage(providerId: String, raw: String) -> String {
         let name = EcosystemTheme.displayName(for: providerId)
 
-        // ProviderError 的 errorDescription 已经是面向用户的中文文案（见 UpdateProvider.swift），
-        // 这里只补来源名，不能再套一层英文关键词翻译——否则中文文案匹配不上，会被降级成泛化兜底。
+        // ProviderError 的 errorDescription 已是面向用户的中文文案，只补来源名
         for known in ["抓取失败", "解析失败", "工具执行失败", "不支持此命令", "超时", "解析返回结果失败", "未找到", "管理员权限", "登录凭据"] where raw.contains(known) {
             return "\(name)：\(raw)"
         }
 
-        // 下面只处理系统层原始错误（NSError / POSIX / URLSession 的英文描述）
         let lower = raw.lowercased()
         if lower.contains("timed out") || lower.contains("timeout") || lower.contains("timedout") {
             return "\(name) 扫描超时（网络较慢），下次扫描将重试"
@@ -302,195 +463,202 @@ public struct ScanListView: View {
         if lower.contains("permission denied") || lower.contains("operation not permitted") {
             return "\(name) 无权访问所需资源，请在「系统设置 - 隐私与安全性」中授权"
         }
-        // 兜底：原始报错常常是整段英文 stderr，直接倾泻到 UI 既不可读也无信息量
         return "\(name) 扫描失败，详情请查看终端模式（--scan）输出"
     }
 
-    // MARK: - 扫描中指示（11pt secondary + 12pt 转圈）
-    private var scanningIndicator: some View {
-        HStack(spacing: 6) {
-            ProgressView()
-                .controlSize(.small)
-                .scaleEffect(0.7)
-                .frame(width: 12, height: 12)
-            Text("正在扫描：\(scanningDisplayNames)")
+    private var scanningStrip: some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text("仍在检查：\(appState.scanningProviders.sorted().map { EcosystemTheme.displayName(for: $0) }.joined(separator: "、"))")
                 .font(DesignSystem.Typography.meta)
                 .foregroundStyle(DesignSystem.Colors.textSecondary)
                 .lineLimit(1)
             Spacer()
         }
-        .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
-        .padding(.vertical, 6)
-        .background(DesignSystem.Colors.barBackground)
-        .overlay(alignment: .bottom) { DSHairline() }
+        .padding(.horizontal, 14)
+        .frame(height: 34)
+        .dsCard(cornerRadius: 10)
     }
 
-    private var scanningDisplayNames: String {
-        let sortedIds = appState.scanningProviders.sorted()
-        let names = sortedIds.map { EcosystemTheme.displayName(for: $0) }
-        return names.joined(separator: "、")
-    }
+    private var masMissingBanner: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "bag.fill")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 28, height: 28)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(EcosystemTheme.appStore))
 
-    // MARK: - 顶部细带错误横幅
-    private var errorBanner: some View {
-        let combinedSummary = visibleErrors
-            .map { friendlyErrorMessage(providerId: $0.providerId, raw: $0.message) }
-            .joined(separator: "；")
-
-        return HStack(spacing: DesignSystem.Spacing.s) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(DesignSystem.Colors.warning)
-                .font(DesignSystem.Typography.meta)
-
-            Text("扫描告警")
-                .font(DesignSystem.Typography.meta.weight(.semibold))
-                .foregroundStyle(DesignSystem.Colors.textPrimary)
-                .fixedSize(horizontal: true, vertical: false)
-
-            Text(combinedSummary)
-                .font(DesignSystem.Typography.meta)
-                .foregroundStyle(DesignSystem.Colors.textSecondary)
-                .lineLimit(2)
-                .truncationMode(.tail)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(detectedMasAppsCount > 0 ? "发现 \(detectedMasAppsCount) 个 App Store 应用" : "接入 App Store 更新")
+                    .font(DesignSystem.Typography.bodyBold)
+                Text("安装 mas 命令行工具后，App Store 应用的更新也会出现在这里")
+                    .font(DesignSystem.Typography.meta)
+                    .foregroundStyle(DesignSystem.Colors.textSecondary)
+                    .lineLimit(1)
+            }
 
             Spacer(minLength: 8)
 
-            Button("关闭") {
-                appState.errorBannerDismissed = true
-            }
-            .buttonStyle(.borderless)
-            .font(DesignSystem.Typography.meta)
-            .foregroundStyle(DesignSystem.Colors.textSecondary)
-        }
-        .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
-        .padding(.vertical, 7)
-        .background(DesignSystem.Colors.warning.opacity(0.10))
-        .overlay(alignment: .bottom) { DSHairline() }
-    }
+            CommandChip(command: "brew install mas", copied: $copiedMasCommand)
 
-    // MARK: - 批量更新条（保留逐项流转 + 总进度 2/5 · Spotify）
-    private var batchActionBar: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: DesignSystem.Spacing.s) {
-                if appState.isUpdatingAll, let prog = appState.updateAllProgress {
-                    ProgressView()
-                        .controlSize(.mini)
-                        .scaleEffect(0.8)
-                        .frame(width: 14, height: 14)
-
-                    Text("正在更新 \(prog.current)/\(prog.total) · \(prog.currentItemName)")
-                        .font(DesignSystem.Typography.bodyMedium)
-                        .monospacedDigit()
-                        .foregroundStyle(DesignSystem.Colors.textPrimary)
-                        .lineLimit(1)
+            Button {
+                masInstaller.promptInstall()
+            } label: {
+                if masInstaller.isInstalling {
+                    HStack(spacing: 4) {
+                        ProgressView().controlSize(.mini).tint(.white)
+                        Text("安装中…")
+                    }
                 } else {
-                    HStack(alignment: .firstTextBaseline, spacing: 3) {
-                        Text("\(updatableCount)")
-                            .font(DesignSystem.Typography.bodyBold)
-                            .monospacedDigit()
-                            .foregroundStyle(DesignSystem.Colors.textPrimary)
-                        Text("项可直接更新")
-                            .font(DesignSystem.Typography.body)
-                            .foregroundStyle(DesignSystem.Colors.textSecondary)
-                    }
+                    Text("安装 mas")
+                }
+            }
+            .buttonStyle(DSCapsuleButtonStyle(kind: .prominent))
+            .disabled(masInstaller.isInstalling)
 
-                    if appState.manualFallbackCount > 0 {
-                        Text("·")
-                            .font(DesignSystem.Typography.meta)
-                            .foregroundStyle(DesignSystem.Colors.textTertiary)
-                        Text("另有 \(appState.manualFallbackCount) 项需应用内更新")
-                            .font(DesignSystem.Typography.meta)
-                            .monospacedDigit()
-                            .foregroundStyle(DesignSystem.Colors.textTertiary)
-                            .lineLimit(1)
-                    } else if appState.items.contains(where: { $0.needsSudo || $0.requiresLogin || $0.isSystemComponent }) {
-                        Text("·")
-                            .font(DesignSystem.Typography.meta)
-                            .foregroundStyle(DesignSystem.Colors.textTertiary)
-                        Text("已跳过需管理员、登录或系统组件项")
-                            .font(DesignSystem.Typography.meta)
-                            .foregroundStyle(DesignSystem.Colors.textTertiary)
-                            .lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 8)
-                Button {
-                    Task {
-                        await appState.updateAll()
-                    }
-                } label: {
-                    if appState.isUpdatingAll {
-                        HStack(spacing: 5) {
-                            ProgressView().controlSize(.mini)
-                            Text("更新中…")
-                        }
-                    } else {
-                        Label("全部更新 (\(updatableCount))", systemImage: "arrow.down.circle.fill")
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(DesignSystem.Colors.accent)
-                .controlSize(.small)
-                .disabled(appState.isUpdatingAll)
+            Button {
+                isMasNoticeDismissed = true
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(DesignSystem.Colors.textTertiary)
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
             }
-            if appState.isUpdatingAll, let prog = appState.updateAllProgress, prog.total > 0 {
-                ProgressView(value: Double(prog.current), total: Double(prog.total))
-                    .progressViewStyle(.linear)
-                    .tint(DesignSystem.Colors.accent)
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: prog.current)
-            }
+            .buttonStyle(.plain)
+            .help("关闭提示")
+            .accessibilityLabel("关闭提示")
         }
-        .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
-        .padding(.vertical, DesignSystem.Spacing.s)
-        .background(DesignSystem.Colors.barBackground)
-        .overlay(alignment: .bottom) { DSHairline() }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .dsCard()
     }
 
-    // MARK: - 收敛的空状态（仅在无错误且待更新为 0 时出现，一次性 spring 入场，零常驻闪烁）
-    private var compactCelebrationState: some View {
+    // MARK: - 整页状态
+
+    private var scanningState: some View {
+        VStack(spacing: 18) {
+            Spacer(minLength: 0)
+            ZStack {
+                Circle().fill(Color.accentColor.opacity(0.08)).frame(width: 84, height: 84)
+                ProgressView().controlSize(.large)
+            }
+            Text("正在检查 \(appState.providers.count) 个来源的更新")
+                .font(.system(size: 15, weight: .semibold))
+            HStack(spacing: 8) {
+                ForEach(appState.providers.map(\.id), id: \.self) { id in
+                    let scanning = appState.scanningProviders.contains(id)
+                    HStack(spacing: 5) {
+                        if scanning {
+                            ProgressView().controlSize(.mini)
+                        } else if appState.lastErrors[id] != nil {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(DesignSystem.Colors.warning)
+                        } else {
+                            Image(systemName: "checkmark").foregroundStyle(DesignSystem.Colors.success)
+                        }
+                        Text(EcosystemTheme.displayName(for: id))
+                    }
+                    .font(DesignSystem.Typography.meta.weight(.medium))
+                    .foregroundStyle(DesignSystem.Colors.textSecondary)
+                    .padding(.horizontal, 10)
+                    .frame(height: 24)
+                    .dsCard(cornerRadius: 12)
+                }
+            }
+            Spacer(minLength: 0)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var upToDateState: some View {
         DSEmptyStateView(
-            style: .success(systemImage: "checkmark"),
-            title: "所有软件均是最新版本",
-            subtitle: appState.lastScanDate.map { "上次扫描 \($0.formatted(date: .omitted, time: .shortened))" } ?? "当前暂无待更新软件"
+            style: .success(systemImage: "checkmark.seal.fill"),
+            title: "一切都是最新的",
+            subtitle: "已检查全部 \(appState.providers.count) 个来源" + (appState.lastScanDate.map { " · 上次扫描 \($0.formatted(date: .omitted, time: .shortened))" } ?? "")
         )
-        .scaleEffect(hasAppeared ? 1.0 : (reduceMotion ? 1.0 : 0.92))
+        .scaleEffect(hasAppeared ? 1.0 : (reduceMotion ? 1.0 : 0.94))
         .opacity(hasAppeared ? 1.0 : 0.0)
         .onAppear {
             if reduceMotion {
                 hasAppeared = true
             } else {
-                withAnimation(.spring(response: 0.38, dampingFraction: 0.76)) {
-                    hasAppeared = true
-                }
+                withAnimation(.spring(response: 0.4, dampingFraction: 0.78)) { hasAppeared = true }
             }
         }
     }
 
-    // MARK: - 全源失败（与"全部最新"严格区分，docs/08 §6.6 状态诚实性）
-    private var allSourcesFailedState: some View {
+    private var notScannedState: some View {
         DSEmptyStateView(
-            style: .warning(systemImage: "exclamationmark.triangle.fill"),
-            title: "本次扫描未完成",
-            subtitle: "\(appState.lastErrors.count) 个来源获取失败，请检查网络连接或对应工具是否正常"
+            style: .neutral(systemImage: "arrow.triangle.2.circlepath"),
+            title: "尚未完成扫描",
+            subtitle: "检查 Homebrew、App Store、npm 等来源中可更新的软件"
         ) {
             Button {
                 Task { await appState.reloadAll() }
             } label: {
-                Label("立即扫描", systemImage: "arrow.clockwise")
+                Label("开始扫描", systemImage: "arrow.clockwise")
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
+            .buttonStyle(DSCapsuleButtonStyle(kind: .prominent, compact: false))
             .disabled(appState.isLoading)
-            .padding(.top, DesignSystem.Spacing.xs)
+            .padding(.top, 4)
         }
     }
 
-    // MARK: - 搜索无结果
+    private var allSourcesFailedState: some View {
+        DSEmptyStateView(
+            style: .warning(systemImage: "exclamationmark.triangle.fill"),
+            title: "本次扫描未完成",
+            subtitle: "\(appState.lastErrors.count) 个来源获取失败，无法确认是否有可用更新。请检查网络连接或对应工具是否正常。"
+        ) {
+            Button {
+                Task { await appState.reloadAll() }
+            } label: {
+                Label("重新扫描", systemImage: "arrow.clockwise")
+            }
+            .buttonStyle(DSCapsuleButtonStyle(kind: .secondary, compact: false))
+            .disabled(appState.isLoading)
+            .padding(.top, 4)
+        }
+    }
+
     private var searchEmptyState: some View {
         DSEmptyStateView(
             style: .neutral(systemImage: "magnifyingglass"),
-            title: "未找到匹配的待更新软件",
-            subtitle: "尝试调整搜索关键词或切换筛选类别"
+            title: "没有匹配的待更新软件",
+            subtitle: "换个关键词，或在筛选菜单中切换类别"
         )
+    }
+}
+
+/// 只读命令展示胶囊：等宽显示 + 一键复制（界面只展示，不执行）
+struct CommandChip: View {
+    let command: String
+    @Binding var copied: Bool
+
+    var body: some View {
+        Button {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(command, forType: .string)
+            copied = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { copied = false }
+        } label: {
+            HStack(spacing: 6) {
+                Text(command)
+                    .font(DesignSystem.Typography.version)
+                    .foregroundStyle(DesignSystem.Colors.textSecondary)
+                    .lineLimit(1)
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(copied ? DesignSystem.Colors.success : DesignSystem.Colors.textTertiary)
+            }
+            .padding(.horizontal, 9)
+            .frame(height: 24)
+            .background(DesignSystem.Colors.field, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(copied ? "已复制" : "复制命令")
+        .fixedSize()
     }
 }

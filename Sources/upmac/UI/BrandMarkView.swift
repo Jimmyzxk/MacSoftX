@@ -220,6 +220,140 @@ public struct BrandMarkView: View {
     }
 }
 
+/// C2 完整应用图标的透明矢量复刻（侧栏品牌头 / 关于页 / 菜单栏面板共用）
+///
+/// 旧版 AppIcon PNG 被压成不透明白底，直接贴到界面上底部投影会泛白。
+/// 这里按 concept-c2.svg 的 1024 画布坐标逐层重建：深海军蓝 squircle + 中心极光 +
+/// 左蓝右青两块模组 + 顶部玻璃徽记 + M 负空间描边。全部矢量、背景完全透明，
+/// 任意尺寸、深浅模式下都不会出现白底或白边。
+public struct BrandAppIconView: View {
+    public var size: CGFloat
+
+    public init(size: CGFloat = 32) {
+        self.size = size
+    }
+
+    public var body: some View {
+        // 画布 1024，squircle 位于 (100,100) 起、824 见方；这里只取 squircle 本体等比缩放
+        let k = size / 824.0
+        let squircle = RoundedRectangle(cornerRadius: 185 * k, style: .continuous)
+
+        ZStack {
+            squircle.fill(
+                LinearGradient(
+                    colors: [Color(red: 0.067, green: 0.098, blue: 0.180), Color(red: 0.039, green: 0.063, blue: 0.125), Color(red: 0.016, green: 0.027, blue: 0.059)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+            squircle.fill(
+                RadialGradient(
+                    colors: [Color(red: 0, green: 0.90, blue: 1).opacity(0.25), Color(red: 0.04, green: 0.52, blue: 1).opacity(0.20), .clear],
+                    center: UnitPoint(x: 0.5, y: 0.34),
+                    startRadius: 0,
+                    endRadius: 560 * k
+                )
+            )
+            squircle.strokeBorder(
+                LinearGradient(colors: [Color.white.opacity(0.45), Color.white.opacity(0.06), Color(red: 0.22, green: 0.74, blue: 0.97).opacity(0.18)], startPoint: .top, endPoint: .bottom),
+                lineWidth: max(0.5, 3 * k)
+            )
+
+            // M 负空间背光
+            mPath(k: k, top: 285, bottom: 615)
+                .stroke(Color(red: 0, green: 0.9, blue: 1).opacity(0.55), style: StrokeStyle(lineWidth: 34 * k, lineCap: .round, lineJoin: .round))
+                .blur(radius: 14 * k)
+
+            // 左模组（蓝）
+            module(k: k, x: 128, colors: [Color(red: 0.22, green: 0.74, blue: 0.97), Color(red: 0.04, green: 0.52, blue: 1), Color(red: 0, green: 0.33, blue: 1), Color(red: 0, green: 0.24, blue: 0.72)])
+            // 右模组（青 → 蓝）
+            module(k: k, x: 516, colors: [Color(red: 0, green: 0.96, blue: 0.83), Color(red: 0, green: 0.78, blue: 0.75), Color(red: 0.04, green: 0.52, blue: 1), Color(red: 0, green: 0.33, blue: 1)])
+
+            // M 负空间描边
+            mPath(k: k, top: 296, bottom: 600)
+                .stroke(Color.white.opacity(0.75), style: StrokeStyle(lineWidth: max(0.6, 6 * k), lineCap: .round, lineJoin: .round))
+
+            // 顶部玻璃徽记
+            ZStack {
+                Circle()
+                    .fill(LinearGradient(colors: [Color(red: 0.08, green: 0.16, blue: 0.30), Color(red: 0.016, green: 0.043, blue: 0.10)], startPoint: .top, endPoint: .bottom))
+                Circle()
+                    .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.8), Color(red: 0, green: 0.9, blue: 1).opacity(0.5), Color(red: 0, green: 0.48, blue: 1).opacity(0.2)], startPoint: .top, endPoint: .bottom), lineWidth: max(0.5, 3 * k))
+                BrandDualArrowsView(color: Color(red: 0, green: 0.93, blue: 0.86))
+                    .padding(36 * k)
+            }
+            .frame(width: 152 * k, height: 152 * k)
+            .shadow(color: Color(red: 0, green: 0.03, blue: 0.1).opacity(0.7), radius: 12 * k, y: 10 * k)
+            .position(x: 412 * k, y: 276 * k)
+        }
+        .frame(width: size, height: size)
+        .shadow(color: Color(red: 0, green: 0.016, blue: 0.055).opacity(0.28), radius: max(1, 20 * k), y: max(0.5, 14 * k))
+        .accessibilityLabel("Macsoft X")
+    }
+
+    private func mPath(k: CGFloat, top: CGFloat, bottom: CGFloat) -> Path {
+        Path { p in
+            p.move(to: CGPoint(x: 218 * k, y: bottom * k))
+            p.addLine(to: CGPoint(x: 218 * k, y: top * k))
+            p.addLine(to: CGPoint(x: 412 * k, y: (top + 139) * k))
+            p.addLine(to: CGPoint(x: 606 * k, y: top * k))
+            p.addLine(to: CGPoint(x: 606 * k, y: bottom * k))
+        }
+    }
+
+    private func module(k: CGFloat, x: CGFloat, colors: [Color]) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 32 * k, style: .continuous)
+        let fill = LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+        let rimColors: [Color] = [Color.white.opacity(0.75), Color.white.opacity(0.05)]
+        let rim = LinearGradient(colors: rimColors, startPoint: .top, endPoint: .bottom)
+        let rimWidth: CGFloat = max(0.5, 2.5 * k)
+        let width: CGFloat = 180 * k
+        let height: CGFloat = 350 * k
+        let center = CGPoint(x: (x + 90) * k, y: 435 * k)
+        let shadowColor = Color(red: 0, green: 0.02, blue: 0.08).opacity(0.6)
+        return shape
+            .fill(fill)
+            .overlay(shape.strokeBorder(rim, lineWidth: rimWidth))
+            .overlay(alignment: .bottomLeading) { moduleStatusBars(k: k) }
+            .frame(width: width, height: height)
+            .shadow(color: shadowColor, radius: 14 * k, y: 12 * k)
+            .position(center)
+    }
+
+    private func moduleStatusBars(k: CGFloat) -> some View {
+        let barHeight: CGFloat = 8 * k
+        return VStack(alignment: .leading, spacing: 14 * k) {
+            Capsule().fill(Color.white.opacity(0.30)).frame(width: 108 * k, height: barHeight)
+            Capsule().fill(Color.white.opacity(0.18)).frame(width: 66 * k, height: barHeight)
+        }
+        .padding(.leading, 36 * k)
+        .padding(.bottom, 48 * k)
+        .opacity(k > 0.03 ? 1 : 0)
+    }
+}
+
+/// 品牌字标：克制的单色文字，不再使用彩虹渐变
+public struct BrandWordmark: View {
+    public var fontSize: CGFloat
+
+    public init(fontSize: CGFloat = 15) {
+        self.fontSize = fontSize
+    }
+
+    public var body: some View {
+        HStack(spacing: fontSize * 0.22) {
+            Text("Macsoft")
+                .font(.system(size: fontSize, weight: .semibold))
+                .foregroundStyle(DesignSystem.Colors.textPrimary)
+            Text("X")
+                .font(.system(size: fontSize, weight: .heavy))
+                .foregroundStyle(DesignSystem.Colors.accent)
+        }
+        .tracking(-0.3)
+        .fixedSize()
+    }
+}
+
 // MARK: - 矢量缩放坐标转换私有助手
 private func brandPoint(_ x: CGFloat, _ y: CGFloat, ox: CGFloat, oy: CGFloat, scale: CGFloat) -> CGPoint {
     CGPoint(x: ox + x * scale, y: oy + y * scale)

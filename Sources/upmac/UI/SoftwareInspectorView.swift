@@ -1,0 +1,669 @@
+import SwiftUI
+import AppKit
+
+/// 右侧内联 Inspector：替代旧的独立「详情」浮窗，不再遮挡主窗口。
+/// 状态诚实性：
+/// - 交接（handoff）是中性靛蓝说明，绝不写成「已更新」；
+/// - 清单软件只陈述事实（已安装版本 / 来源），不声称「已是最新」；
+/// - 命令只读展示 + 复制，永远不会被拼接成 shell 执行。
+public struct SoftwareInspectorView: View {
+    @ObservedObject var appState: AppState
+    let inventoryService: InventoryService?
+    let payload: AppState.DetailPayload
+    let onClose: (() -> Void)?
+
+    @State private var copiedPath = false
+    @State private var copiedName = false
+    @State private var copiedCommand = false
+
+    public init(
+        appState: AppState,
+        inventoryService: InventoryService? = nil,
+        payload: AppState.DetailPayload,
+        onClose: (() -> Void)? = nil
+    ) {
+        self.appState = appState
+        self.inventoryService = inventoryService
+        self.payload = payload
+        self.onClose = onClose
+    }
+
+    public var body: some View {
+        VStack(spacing: 0) {
+            topBar
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    switch payload {
+                    case .scan(let item):
+                        scanContent(item)
+                    case .inventory(let item):
+                        inventoryContent(item)
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 6)
+                .padding(.bottom, 24)
+            }
+        }
+        .background(InspectorBackground())
+        .overlay(alignment: .leading) {
+            Rectangle().fill(DesignSystem.Colors.hairline).frame(width: 0.5)
+        }
+        .onChange(of: payload) { _, _ in
+            copiedPath = false
+            copiedName = false
+            copiedCommand = false
+        }
+    }
+
+    // MARK: - 顶栏
+
+    private var topBar: some View {
+        HStack {
+            Text("详细信息")
+                .font(DesignSystem.Typography.groupLabel)
+                .foregroundStyle(DesignSystem.Colors.textTertiary)
+            Spacer()
+            if let onClose {
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(DesignSystem.Colors.textSecondary)
+                        .frame(width: 22, height: 22)
+                        .background(Circle().fill(DesignSystem.Colors.subtleFill))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help("关闭详情（Esc）")
+                .accessibilityLabel("关闭详情")
+            }
+        }
+        .padding(.horizontal, 18)
+        .frame(height: 44)
+    }
+
+    // MARK: - 待更新软件
+
+    @ViewBuilder
+    private func scanContent(_ item: UpdateItem) -> some View {
+        let path = Self.matchedAppPath(for: item)
+        hero(
+            name: item.name,
+            kind: item.kind,
+            softwareKind: nil,
+            sourceId: item.providerId,
+            sourceName: EcosystemTheme.displayName(for: item.providerId),
+            path: path,
+            badges: scanBadges(item)
+        )
+
+        versionCard(item)
+
+        scanActionCard(item)
+
+        commandCard(UpgradeCommandHint.text(for: item))
+
+        if let path {
+            pathCard(path)
+        }
+
+        secondaryActions(name: item.name, path: path)
+
+        ignoreMenu(item)
+    }
+
+    private func scanBadges(_ item: UpdateItem) -> [InspectorBadge] {
+        var badges: [InspectorBadge] = []
+        if item.isSystemComponent { badges.append(InspectorBadge(text: "系统组件", color: DesignSystem.Colors.systemBadge)) }
+        if item.needsSudo { badges.append(InspectorBadge(text: "需管理员", color: DesignSystem.Colors.warning)) }
+        if item.requiresLogin { badges.append(InspectorBadge(text: "需登录", color: DesignSystem.Colors.warning)) }
+        if let bump = VersionBump.between(item.currentVersion, item.latestVersion), bump != .patch {
+            badges.append(InspectorBadge(text: bump.label, color: bump.color))
+        }
+        return badges
+    }
+
+    private func versionCard(_ item: UpdateItem) -> some View {
+        HStack(alignment: .center, spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("当前")
+                    .font(DesignSystem.Typography.meta)
+                    .foregroundStyle(DesignSystem.Colors.textTertiary)
+                Text(item.currentVersion)
+                    .font(.system(size: 15, weight: .medium, design: .monospaced))
+                    .foregroundStyle(DesignSystem.Colors.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            Spacer(minLength: 8)
+            Image(systemName: "arrow.right")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 28, height: 28)
+                .background(Circle().fill(Color.accentColor.opacity(0.12)))
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 4) {
+                Text("最新可用")
+                    .font(DesignSystem.Typography.meta)
+                    .foregroundStyle(DesignSystem.Colors.textTertiary)
+                Text(item.latestVersion ?? "未知")
+                    .font(.system(size: 15, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(item.latestVersion == nil ? DesignSystem.Colors.textTertiary : Color.accentColor)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+        }
+        .padding(14)
+        .dsCard(cornerRadius: 12)
+    }
+
+    // MARK: - 主操作卡（按状态诚实呈现）
+
+    @ViewBuilder
+    private func scanActionCard(_ item: UpdateItem) -> some View {
+        let status = appState.updateStatuses[item.id] ?? .idle
+        let busyElsewhere = appState.isUpdatingAll
+            || appState.updateStatuses.contains { $0.key != item.id && $0.value == .updating }
+
+        if item.isSystemComponent {
+            noteCard(symbol: "apple.logo", tint: DesignSystem.Colors.systemBadge,
+                     title: "macOS 自带组件", detail: "随系统更新一起升级，无需单独处理。")
+        } else if item.requiresLogin {
+            noteCard(symbol: "person.crop.circle.badge.exclamationmark", tint: DesignSystem.Colors.warning,
+                     title: "需要登录 App Store", detail: "登录账户后可在 App Store 中完成更新。")
+        } else if item.needsSudo {
+            noteCard(symbol: "lock.fill", tint: DesignSystem.Colors.warning,
+                     title: "需要管理员权限", detail: "请复制下方命令，在终端中使用 sudo 自行执行。")
+        } else {
+            switch status {
+            case .idle:
+                VStack(spacing: 8) {
+                    Button {
+                        Task { await appState.update(item) }
+                    } label: {
+                        Label(primaryActionTitle(item), systemImage: primaryActionSymbol(item))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(InspectorPrimaryButtonStyle())
+                    .disabled(busyElsewhere)
+                    .help(primaryActionHelp(item))
+
+                    if item.caskToken?.isEmpty == false, let infoURL = item.infoURL, let url = URL(string: infoURL) {
+                        Button {
+                            NSWorkspace.shared.open(url)
+                        } label: {
+                            Label("打开下载页", systemImage: "safari")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(InspectorSecondaryButtonStyle())
+                        .help(infoURL)
+                    }
+
+                    if busyElsewhere {
+                        Text("另一项更新正在进行，完成后即可操作")
+                            .font(DesignSystem.Typography.meta)
+                            .foregroundStyle(DesignSystem.Colors.textTertiary)
+                    } else if item.caskToken?.isEmpty == false {
+                        Text("应用会先退出，更新后由 Homebrew 接管后续升级")
+                            .font(DesignSystem.Typography.meta)
+                            .foregroundStyle(DesignSystem.Colors.textTertiary)
+                            .multilineTextAlignment(.center)
+                    }
+                }
+
+            case .updating:
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("正在更新…")
+                            .font(DesignSystem.Typography.bodyBold)
+                            .foregroundStyle(DesignSystem.Colors.textPrimary)
+                        Spacer()
+                        if let start = appState.updateStartedAt[item.id] {
+                            TimelineView(.periodic(from: start, by: 1)) { context in
+                                Text("\(Int(context.date.timeIntervalSince(start)))s")
+                                    .font(DesignSystem.Typography.number)
+                                    .monospacedDigit()
+                                    .foregroundStyle(DesignSystem.Colors.textSecondary)
+                            }
+                        }
+                    }
+                    IndeterminateBar().frame(height: 4)
+                    Text(item.progressMessage)
+                        .font(DesignSystem.Typography.meta)
+                        .foregroundStyle(DesignSystem.Colors.textTertiary)
+                }
+                .padding(14)
+                .dsTintedCard(Color.accentColor, cornerRadius: 12)
+
+            case .success(let newVersion):
+                noteCard(
+                    symbol: "checkmark.circle.fill",
+                    tint: DesignSystem.Colors.success,
+                    title: (newVersion ?? item.latestVersion).map { "已更新至 \($0)" } ?? "已更新",
+                    detail: item.takesOverWithBrew ? "后续更新已交由 Homebrew 接管。" : "更新已完成。"
+                )
+
+            case .handoff(let message):
+                // 中性交接：不是「已更新」，只说明已交给外部完成
+                noteCard(symbol: "arrow.up.forward.circle.fill", tint: DesignSystem.Colors.handoff,
+                         title: "已交给外部完成", detail: message)
+
+            case .failure(let message):
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "xmark.octagon.fill")
+                            .foregroundStyle(DesignSystem.Colors.error)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("更新失败")
+                                .font(DesignSystem.Typography.bodyBold)
+                                .foregroundStyle(DesignSystem.Colors.textPrimary)
+                            Text(message)
+                                .font(DesignSystem.Typography.meta)
+                                .foregroundStyle(DesignSystem.Colors.textSecondary)
+                                .lineLimit(4)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    Button {
+                        Task { await appState.update(item) }
+                    } label: {
+                        Label("重试", systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(InspectorSecondaryButtonStyle())
+                    .disabled(busyElsewhere)
+                }
+                .padding(14)
+                .dsTintedCard(DesignSystem.Colors.error, cornerRadius: 12)
+            }
+        }
+    }
+
+    private func primaryActionTitle(_ item: UpdateItem) -> String {
+        if item.caskToken?.isEmpty == false { return "更新到 \(item.latestVersion ?? "最新版")" }
+        if let info = item.infoURL, !info.isEmpty { return "打开下载页" }
+        if item.providerId.lowercased() == "apps" { return "启动并检查更新" }
+        return "更新到 \(item.latestVersion ?? "最新版")"
+    }
+
+    private func primaryActionSymbol(_ item: UpdateItem) -> String {
+        if item.caskToken?.isEmpty == false { return "arrow.down.circle.fill" }
+        if let info = item.infoURL, !info.isEmpty { return "safari" }
+        if item.providerId.lowercased() == "apps" { return "arrow.up.forward.app" }
+        return "arrow.down.circle.fill"
+    }
+
+    private func primaryActionHelp(_ item: UpdateItem) -> String {
+        if item.caskToken?.isEmpty == false { return "通过 Homebrew 下载并安装新版本" }
+        if let info = item.infoURL, !info.isEmpty { return info }
+        if item.providerId.lowercased() == "apps" { return "将启动该应用并触发其内置更新检查" }
+        return "通过 \(EcosystemTheme.displayName(for: item.providerId)) 升级"
+    }
+
+    // MARK: - 清单软件
+
+    private func inventoryBadges(_ item: InventoryItem, updatable: Bool) -> [InspectorBadge] {
+        var badges: [InspectorBadge] = []
+        if item.status == .unmanaged { badges.append(InspectorBadge(text: "手动安装", color: DesignSystem.Colors.warning)) }
+        if updatable { badges.append(InspectorBadge(text: "可更新", color: Color.accentColor)) }
+        return badges
+    }
+
+    private func inventoryFacts(_ item: InventoryItem) -> [InspectorFact] {
+        var facts = [
+            InspectorFact(label: "已安装版本", value: item.version, monospaced: true),
+            InspectorFact(label: "类型", value: item.kind == .app ? "应用" : "命令行工具", monospaced: false),
+            InspectorFact(label: "来源", value: item.sourceDisplayName, monospaced: false),
+            InspectorFact(label: "管理方式", value: item.status == .managed ? "由 \(item.sourceDisplayName) 管理" : "自带更新器 / 手动安装", monospaced: false),
+        ]
+        if let bundleId = item.bundleId {
+            facts.append(InspectorFact(label: "Bundle ID", value: bundleId, monospaced: true))
+        }
+        return facts
+    }
+
+    @ViewBuilder
+    private func inventoryContent(_ item: InventoryItem) -> some View {
+        let caskItem = appState.items.first(where: { $0.externalId == item.path && $0.infoURL != nil })
+
+        hero(
+            name: item.name,
+            kind: nil,
+            softwareKind: item.kind,
+            sourceId: item.sourceId,
+            sourceName: item.sourceDisplayName,
+            path: item.path,
+            badges: inventoryBadges(item, updatable: caskItem != nil)
+        )
+
+        factsCard(inventoryFacts(item))
+
+        if let caskItem, let infoURL = caskItem.infoURL, let url = URL(string: infoURL) {
+            VStack(spacing: 8) {
+                Button {
+                    NSWorkspace.shared.open(url)
+                } label: {
+                    Label("打开下载页", systemImage: "safari").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(InspectorPrimaryButtonStyle())
+                .help(infoURL)
+                Text("检测到新版本 \(caskItem.latestVersion ?? "")")
+                    .font(DesignSystem.Typography.meta)
+                    .foregroundStyle(DesignSystem.Colors.textTertiary)
+            }
+        } else if item.status == .unmanaged {
+            noteCard(symbol: "hand.raised.fill", tint: DesignSystem.Colors.warning,
+                     title: "由应用自己管理更新",
+                     detail: "Macsoft X 无法代查此类应用的新版本，可启动它并使用其内置的「检查更新」。")
+            if let path = item.path {
+                Button {
+                    NSWorkspace.shared.open(URL(fileURLWithPath: path))
+                } label: {
+                    Label("启动并检查更新", systemImage: "arrow.up.forward.app").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(InspectorSecondaryButtonStyle())
+            }
+        }
+
+        if let path = item.path {
+            pathCard(path)
+        }
+
+        secondaryActions(name: item.name, path: item.path)
+
+        if item.status == .unmanaged {
+            ignoreMenu(item.ruleItem)
+        }
+    }
+
+    // MARK: - 通用块
+
+    private func hero(
+        name: String,
+        kind: Kind?,
+        softwareKind: SoftwareKind?,
+        sourceId: String,
+        sourceName: String,
+        path: String?,
+        badges: [InspectorBadge]
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            AppIconView(name: name, kind: kind, softwareKind: softwareKind, sourceId: sourceId, path: path, size: 64)
+                .frame(width: 64, height: 64)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(name)
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(DesignSystem.Colors.textPrimary)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.75)
+                    .textSelection(.enabled)
+                HStack(spacing: 6) {
+                    DSBadge(neutral: sourceName, dotColor: EcosystemTheme.color(for: sourceId))
+                    ForEach(badges) { badge in
+                        DSBadge(badge.text, color: badge.color)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func noteCard(symbol: String, tint: Color, title: String, detail: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 20)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(DesignSystem.Typography.bodyBold)
+                    .foregroundStyle(DesignSystem.Colors.textPrimary)
+                Text(detail)
+                    .font(DesignSystem.Typography.meta)
+                    .foregroundStyle(DesignSystem.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .dsTintedCard(tint, cornerRadius: 12)
+    }
+
+    private func factsCard(_ rows: [InspectorFact]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                if index > 0 { DSHairline(leadingInset: 12) }
+                HStack(alignment: .firstTextBaseline) {
+                    Text(row.label)
+                        .font(DesignSystem.Typography.meta)
+                        .foregroundStyle(DesignSystem.Colors.textSecondary)
+                    Spacer(minLength: 12)
+                    Text(row.value)
+                        .font(row.monospaced ? DesignSystem.Typography.versionMedium : DesignSystem.Typography.meta.weight(.medium))
+                        .foregroundStyle(DesignSystem.Colors.textPrimary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 34)
+            }
+        }
+        .dsCard(cornerRadius: 12)
+    }
+
+    private func commandCard(_ command: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sectionLabel("等效命令", trailing: "只读 · 仅供参考")
+            HStack(spacing: 8) {
+                Text("$")
+                    .font(DesignSystem.Typography.versionMedium)
+                    .foregroundStyle(DesignSystem.Colors.textTertiary)
+                Text(command)
+                    .font(DesignSystem.Typography.version)
+                    .foregroundStyle(DesignSystem.Colors.textPrimary)
+                    .lineLimit(2)
+                    .textSelection(.enabled)
+                Spacer(minLength: 4)
+                copyButton(copied: copiedCommand) {
+                    copy(command)
+                    flash($copiedCommand)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(DesignSystem.Colors.field, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+    }
+
+    private func pathCard(_ path: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sectionLabel("位置", trailing: nil)
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "folder.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.accentColor.opacity(0.8))
+                Text(InventoryRowView.abbreviated(path))
+                    .font(DesignSystem.Typography.version)
+                    .foregroundStyle(DesignSystem.Colors.textPrimary)
+                    .lineLimit(3)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                Spacer(minLength: 4)
+                copyButton(copied: copiedPath) {
+                    copy(path)
+                    flash($copiedPath)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(DesignSystem.Colors.field, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+    }
+
+    private func secondaryActions(name: String, path: String?) -> some View {
+        HStack(spacing: 8) {
+            if let path {
+                Button {
+                    NSWorkspace.shared.selectFile(path, inFileViewerRootedAtPath: "")
+                } label: {
+                    Label("在 Finder 中显示", systemImage: "folder").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(InspectorSecondaryButtonStyle())
+            }
+            Button {
+                copy(name)
+                flash($copiedName)
+            } label: {
+                Label(copiedName ? "已复制" : "复制名称", systemImage: copiedName ? "checkmark" : "doc.on.doc")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(InspectorSecondaryButtonStyle())
+        }
+    }
+
+    private func ignoreMenu(_ item: UpdateItem) -> some View {
+        Menu {
+            Button("跳过本次") { appState.skipOnce(item: item) }
+            Button("稍后 7 天") { appState.ignore(item: item, scope: .until, durationDays: 7) }
+            Button("稍后 30 天") { appState.ignore(item: item, scope: .until, durationDays: 30) }
+            Divider()
+            Button("永久忽略") { appState.ignore(item: item, scope: .forever) }
+        } label: {
+            Label("忽略此项…", systemImage: "eye.slash")
+                .font(DesignSystem.Typography.meta.weight(.medium))
+                .foregroundStyle(DesignSystem.Colors.textSecondary)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .frame(maxWidth: .infinity, alignment: .center)
+        .padding(.top, 2)
+    }
+
+    private func sectionLabel(_ title: String, trailing: String?) -> some View {
+        HStack {
+            Text(title)
+                .font(DesignSystem.Typography.groupLabel)
+                .foregroundStyle(DesignSystem.Colors.textSecondary)
+            Spacer()
+            if let trailing {
+                Text(trailing)
+                    .font(DesignSystem.Typography.meta)
+                    .foregroundStyle(DesignSystem.Colors.textTertiary)
+            }
+        }
+    }
+
+    private func copyButton(copied: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(copied ? DesignSystem.Colors.success : DesignSystem.Colors.textTertiary)
+                .frame(width: 20, height: 20)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(copied ? "已复制" : "复制")
+    }
+
+    private func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    private func flash(_ flag: Binding<Bool>) {
+        flag.wrappedValue = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { flag.wrappedValue = false }
+    }
+
+    /// externalId 对 apps 来源是应用路径（如 /Applications/Foo.app），优先使用；否则在常见应用目录按名称查找
+    static func matchedAppPath(for item: UpdateItem) -> String? {
+        if let externalId = item.externalId,
+           externalId.hasSuffix(".app"),
+           FileManager.default.fileExists(atPath: externalId) {
+            return externalId
+        }
+        let appDirs = ["/Applications", (NSHomeDirectory() as NSString).appendingPathComponent("Applications")]
+        for dir in appDirs {
+            let direct = (dir as NSString).appendingPathComponent("\(item.name).app")
+            if FileManager.default.fileExists(atPath: direct) { return direct }
+        }
+        return nil
+    }
+}
+
+// MARK: - 内部数据结构
+
+struct InspectorBadge: Identifiable {
+    let text: String
+    let color: Color
+    var id: String { text }
+}
+
+struct InspectorFact {
+    let label: String
+    let value: String
+    let monospaced: Bool
+}
+
+// MARK: - Inspector 背景与按钮样式
+
+private struct InspectorBackground: View {
+    var body: some View {
+        ZStack {
+            VisualEffectBackground(material: .sidebar, blendingMode: .withinWindow)
+            DesignSystem.Colors.inspector
+        }
+    }
+}
+
+struct InspectorPrimaryButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        StyledBody(configuration: configuration)
+    }
+
+    private struct StyledBody: View {
+        let configuration: ButtonStyleConfiguration
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            configuration.label
+                .font(DesignSystem.Typography.bodyBold)
+                .foregroundStyle(.white)
+                .frame(height: 34)
+                .frame(maxWidth: .infinity)
+                .background(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(LinearGradient(colors: [Color.accentColor.opacity(0.92), Color.accentColor], startPoint: .top, endPoint: .bottom))
+                        .shadow(color: Color.accentColor.opacity(isEnabled ? 0.30 : 0), radius: 6, y: 2)
+                )
+                .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
+                .contentShape(Rectangle())
+        }
+    }
+}
+
+struct InspectorSecondaryButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        StyledBody(configuration: configuration)
+    }
+
+    private struct StyledBody: View {
+        let configuration: ButtonStyleConfiguration
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            configuration.label
+                .font(DesignSystem.Typography.meta.weight(.semibold))
+                .foregroundStyle(DesignSystem.Colors.textPrimary)
+                .lineLimit(1)
+                .frame(height: 30)
+                .frame(maxWidth: .infinity)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DesignSystem.Colors.card))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(DesignSystem.Colors.cardStroke, lineWidth: 0.5))
+                .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)
+                .contentShape(Rectangle())
+        }
+    }
+}

@@ -2,183 +2,116 @@ import SwiftUI
 import AppKit
 
 /// 菜单栏玻璃气泡迷你面板（.menuBarExtraStyle(.window)）
-/// 参考 Raycast/iStat Menus 信息层级：顶部紧凑状态行 + 列表 32pt 行 + 全宽主按钮
+///
+/// 层级：顶部「状态诚实性」状态卡 → 错误横幅（可收起，不清空 lastErrors）→ 待更新迷你卡片 → 全宽主按钮 + 三个次级动作。
+/// 状态诚实性红线：
+/// - `lastErrors` 非空时绝不显示「已是最新」或「所有软件均是最新版本」；
+/// - 收起错误横幅只隐藏视图，绝不清空 `lastErrors`；
+/// - 交给应用自更新 / 已打开下载页（handoff）保持中性色，绝不标「已更新」。
 public struct MenuBarBubbleView: View {
     @ObservedObject var appState: AppState
     @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var isRefreshHovered: Bool = false
+    /// 仅控制横幅可见性；`lastErrors` 本身不受影响
+    @State private var errorBannerHidden: Bool = false
 
     public init(appState: AppState) {
         self.appState = appState
     }
 
-    private var headerTitle: String {
-        if appState.isLoading && appState.items.isEmpty {
-            return "正在扫描…"
-        }
-        if appState.items.isEmpty && !appState.lastErrors.isEmpty {
-            return "本次扫描未完成"
-        }
-        if appState.remainingCount == 0 {
-            return appState.canShowLatest ? "已是最新" : "尚未完成扫描"
-        }
-        return "\(appState.remainingCount) 项待更新"
+    // MARK: - 顶栏状态
+
+    private enum Tone { case progress, pending, warning, latest, handoff, idle }
+
+    private var handoffCount: Int {
+        appState.items.filter { item in
+            if case .handoff = appState.updateStatuses[item.id] { return true }
+            return false
+        }.count
     }
 
-    public var body: some View {
-        VStack(spacing: DesignSystem.Spacing.m) {
-            // MARK: - 顶部紧凑状态行：左状态标题（诚实区分无更新/扫描失败）右时间 + 刷新钮
-            HStack(alignment: .center, spacing: DesignSystem.Spacing.s) {
-                Text(headerTitle)
-                    .font(DesignSystem.Typography.headline)
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                    .foregroundStyle(DesignSystem.Colors.textPrimary)
+    private var tone: Tone {
+        if appState.isLoading && appState.items.isEmpty { return .progress }
+        if appState.items.isEmpty && !appState.lastErrors.isEmpty { return .warning }
+        if appState.remainingCount > 0 { return .pending }
+        if !appState.lastErrors.isEmpty { return .warning }
+        if handoffCount > 0 { return .handoff }
+        if appState.canShowLatest { return .latest }
+        return .idle
+    }
 
-                Spacer(minLength: 4)
-
-                if appState.isLoading {
-                    Text("扫描中…")
-                        .font(DesignSystem.Typography.meta)
-                        .foregroundStyle(DesignSystem.Colors.textSecondary)
-                } else if let lastScan = appState.lastScanDate {
-                    Text("上次扫描 \(lastScan.formatted(date: .omitted, time: .shortened))")
-                        .font(DesignSystem.Typography.meta)
-                        .monospacedDigit()
-                        .foregroundStyle(DesignSystem.Colors.textSecondary)
-                }
-
-                Button {
-                    Task { await appState.reloadAll() }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(DesignSystem.Typography.meta.weight(.medium))
-                        .foregroundStyle(DesignSystem.Colors.textSecondary)
-                        .symbolEffect(.rotate, options: .repeating, isActive: appState.isLoading && !reduceMotion)
-                        .frame(width: 24, height: 24)
-                        .background(
-                            RoundedRectangle(cornerRadius: DesignSystem.RowMetrics.badgeCornerRadius)
-                                .fill(isRefreshHovered ? DesignSystem.Colors.rowHoverBackground : Color.clear)
-                        )
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .onHover { isRefreshHovered = $0 }
-                .disabled(appState.isLoading || appState.isUpdatingAll)
-                .help("立即扫描")
-                .accessibilityLabel("立即扫描")
-            }
-
-            DSHairline()
-
-            // MARK: - 列表区 / 空态 / 失败态
-            if appState.items.isEmpty {
-                // 状态诚实性：全源失败 ≠ 全部最新。errors 非空时绝不显示绿色勾。
-                if !appState.lastErrors.isEmpty {
-                    VStack(spacing: DesignSystem.Spacing.s) {
-                        ZStack {
-                            Circle()
-                                .fill(DesignSystem.Colors.warning.opacity(0.15))
-                                .frame(width: 36, height: 36)
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(DesignSystem.Colors.warning)
-                        }
-                        Text("\(appState.lastErrors.count) 个来源获取失败，请检查网络或对应工具")
-                            .font(DesignSystem.Typography.meta)
-                            .foregroundStyle(DesignSystem.Colors.textSecondary)
-                            .multilineTextAlignment(.center)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, DesignSystem.Spacing.m)
-                } else if !appState.canShowLatest {
-                    ProgressView().controlSize(.small)
-                } else {
-                    // docs/09 §5：绿勾与顶栏「已是最新 / 上次扫描」不重复堆叠文字
-                    VStack(spacing: DesignSystem.Spacing.s) {
-                        ZStack {
-                            Circle()
-                                .fill(DesignSystem.Colors.success.opacity(0.14))
-                                .frame(width: 36, height: 36)
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 15, weight: .bold))
-                                .foregroundStyle(DesignSystem.Colors.success)
-                        }
-                        Text("所有软件均已更新至最新版本")
-                            .font(DesignSystem.Typography.meta)
-                            .foregroundStyle(DesignSystem.Colors.textSecondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, DesignSystem.Spacing.m)
-                }
-            } else {
-                VStack(spacing: DesignSystem.Spacing.rowSpacing) {
-                    ForEach(appState.items.prefix(5)) { item in
-                        MiniRowItem(item: item, appState: appState)
-                    }
-                    if appState.items.count > 5 {
-                        Button {
-                            WindowManager.openOrFocusMainWindow(openWindow: openWindow)
-                        } label: {
-                            Text("还有 \(appState.items.count - 5) 项，点击打开主窗查看")
-                                .font(DesignSystem.Typography.meta)
-                                .foregroundStyle(DesignSystem.Colors.textTertiary)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, DesignSystem.Spacing.xs)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-
-            DSHairline()
-
-            // MARK: - 底部：主按钮全宽 + 次排三个均匀文字钮（带 hover 底块与充足热区）
-            VStack(spacing: DesignSystem.Spacing.s) {
-                Button {
-                    Task { await appState.updateAll() }
-                } label: {
-                    if appState.isUpdatingAll {
-                        HStack(spacing: 5) {
-                            ProgressView().controlSize(.mini)
-                            if let prog = appState.updateAllProgress, prog.total > 0 {
-                                Text("更新中 \(prog.current)/\(prog.total)…")
-                                    .monospacedDigit()
-                            } else {
-                                Text("更新中…")
-                            }
-                        }
-                        .font(DesignSystem.Typography.bodyMedium)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 28)
-                    } else {
-                        Text("全部更新")
-                            .font(DesignSystem.Typography.bodyMedium)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 28)
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(DesignSystem.Colors.accent)
-                .disabled(appState.remainingCount == 0 || appState.isUpdatingAll)
-
-                HStack(spacing: DesignSystem.Spacing.xs) {
-                    BubbleFooterButton("打开主窗") {
-                        WindowManager.openOrFocusMainWindow(openWindow: openWindow)
-                    }
-                    BubbleFooterButton("设置") {
-                        WindowManager.openOrFocusSettingsWindow(openWindow: openWindow)
-                    }
-                    BubbleFooterButton("退出") {
-                        requestQuit(appState: appState)
-                    }
-                }
-            }
+    private var headerTitle: String {
+        switch tone {
+        case .progress: return "正在扫描…"
+        case .pending: return "\(appState.remainingCount) 项待更新"
+        case .warning:
+            return appState.items.isEmpty ? "本次扫描未完成" : "部分来源未完成扫描"
+        case .handoff: return "已移交 \(handoffCount) 项"
+        case .latest: return "已是最新"
+        case .idle: return "尚未完成扫描"
         }
-        .padding(DesignSystem.Spacing.l)
-        .frame(width: 348)
+    }
+
+    private var headerSubtitle: String {
+        if appState.isLoading { return "正在检查各来源…" }
+        var parts: [String] = []
+        if tone == .handoff {
+            parts.append("等待应用自行完成更新")
+        }
+        if !appState.lastErrors.isEmpty && tone != .warning {
+            parts.append("\(appState.lastErrors.count) 个来源获取失败")
+        }
+        if let lastScan = appState.lastScanDate {
+            parts.append("上次扫描 \(lastScan.formatted(date: .omitted, time: .shortened))")
+        } else if parts.isEmpty {
+            parts.append("尚未扫描")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private var toneColor: Color {
+        switch tone {
+        case .progress, .idle: return DesignSystem.Colors.textSecondary
+        case .pending: return DesignSystem.Colors.accent
+        case .warning: return DesignSystem.Colors.warning
+        case .handoff: return DesignSystem.Colors.handoff
+        case .latest: return DesignSystem.Colors.success
+        }
+    }
+
+    private var toneSymbol: String {
+        switch tone {
+        case .progress: return "arrow.triangle.2.circlepath"
+        case .pending: return "arrow.down.circle.fill"
+        case .warning: return "exclamationmark.triangle.fill"
+        case .handoff: return "arrow.up.forward.app.fill"
+        case .latest: return "checkmark.circle.fill"
+        case .idle: return "clock"
+        }
+    }
+
+    // MARK: - Body
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: DesignSystem.Spacing.m) {
+            statusHeader
+
+            if !appState.lastErrors.isEmpty && !appState.items.isEmpty && !errorBannerHidden {
+                errorBanner
+            }
+
+            content
+
+            footer
+        }
+        .padding(14)
+        .frame(width: 360)
+        .onChange(of: appState.lastErrors.count) { _, _ in
+            // 新一轮出现错误时重新亮出横幅
+            errorBannerHidden = false
+        }
         .alert("有更新正在进行", isPresented: $appState.pendingQuitConfirmation) {
             Button("仍然退出", role: .destructive) {
                 NSApplication.shared.terminate(nil)
@@ -188,44 +121,284 @@ public struct MenuBarBubbleView: View {
             Text("退出将中断正在进行的更新。确定要退出吗？")
         }
     }
+
+    private var statusHeader: some View {
+        HStack(alignment: .center, spacing: 10) {
+            ZStack {
+                RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile, style: .continuous)
+                    .fill(toneColor.opacity(0.14))
+                if tone == .progress {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: toneSymbol)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(toneColor)
+                }
+            }
+            .frame(width: 34, height: 34)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(headerTitle)
+                    .font(.system(size: 15, weight: .semibold))
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                    .foregroundStyle(DesignSystem.Colors.textPrimary)
+                    .lineLimit(1)
+                Text(headerSubtitle)
+                    .font(DesignSystem.Typography.meta)
+                    .monospacedDigit()
+                    .foregroundStyle(DesignSystem.Colors.textSecondary)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 4)
+
+            Button {
+                Task { await appState.reloadAll() }
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(DesignSystem.Colors.textSecondary)
+                    .symbolEffect(.rotate, options: .repeating, isActive: appState.isLoading && !reduceMotion)
+                    .frame(width: 28, height: 28)
+                    .background(
+                        Circle().fill(isRefreshHovered ? DesignSystem.Colors.rowHoverBackground : DesignSystem.Colors.field)
+                    )
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .onHover { isRefreshHovered = $0 }
+            .disabled(appState.isLoading || appState.isUpdatingAll)
+            .help("立即扫描")
+            .accessibilityLabel("立即扫描")
+        }
+    }
+
+    private var errorBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(DesignSystem.Colors.warning)
+            Text("\(appState.lastErrors.count) 个来源获取失败，结果可能不完整")
+                .font(DesignSystem.Typography.meta)
+                .foregroundStyle(DesignSystem.Colors.textPrimary)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Button {
+                // 只收起横幅，不清空 lastErrors：顶栏结论仍按真实错误判断
+                errorBannerHidden = true
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(DesignSystem.Colors.textSecondary)
+                    .frame(width: 18, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("收起提示")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .dsTintedCard(DesignSystem.Colors.warning, cornerRadius: 9)
+    }
+
+    // MARK: - 列表区 / 空态 / 失败态
+
+    @ViewBuilder
+    private var content: some View {
+        if appState.items.isEmpty {
+            // 状态诚实性：全源失败 ≠ 全部最新。errors 非空时绝不显示绿色勾。
+            if !appState.lastErrors.isEmpty {
+                emptyPanel(
+                    symbol: "exclamationmark.triangle.fill",
+                    tint: DesignSystem.Colors.warning,
+                    title: "\(appState.lastErrors.count) 个来源获取失败",
+                    subtitle: "无法确认是否有可用更新，请检查网络或对应工具"
+                )
+            } else if !appState.canShowLatest {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(appState.isLoading ? "正在检查更新…" : "等待扫描完成")
+                        .font(DesignSystem.Typography.meta)
+                        .foregroundStyle(DesignSystem.Colors.textSecondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 22)
+                .dsCard(cornerRadius: 10)
+            } else {
+                emptyPanel(
+                    symbol: "checkmark",
+                    tint: DesignSystem.Colors.success,
+                    title: "所有软件均是最新版本",
+                    subtitle: "有新版本时会在这里提醒你"
+                )
+            }
+        } else {
+            VStack(spacing: 0) {
+                ForEach(Array(appState.items.prefix(5).enumerated()), id: \.element.id) { index, item in
+                    if index > 0 { DSHairline(leadingInset: 42) }
+                    MiniRowItem(item: item, appState: appState)
+                }
+                if appState.items.count > 5 {
+                    DSHairline()
+                    Button {
+                        WindowManager.openOrFocusMainWindow(openWindow: openWindow)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("还有 \(appState.items.count - 5) 项，在主窗口查看")
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 8, weight: .bold))
+                        }
+                        .font(DesignSystem.Typography.meta.weight(.medium))
+                        .foregroundStyle(DesignSystem.Colors.accent)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 30)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .dsCard(cornerRadius: 10)
+        }
+    }
+
+    private func emptyPanel(symbol: String, tint: Color, title: String, subtitle: String) -> some View {
+        VStack(spacing: 8) {
+            ZStack {
+                Circle()
+                    .fill(tint.opacity(0.14))
+                    .frame(width: 40, height: 40)
+                Image(systemName: symbol)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(tint)
+            }
+            Text(title)
+                .font(DesignSystem.Typography.bodyBold)
+                .foregroundStyle(DesignSystem.Colors.textPrimary)
+            Text(subtitle)
+                .font(DesignSystem.Typography.meta)
+                .foregroundStyle(DesignSystem.Colors.textSecondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 18)
+        .padding(.horizontal, 12)
+        .dsCard(cornerRadius: 10)
+    }
+
+    // MARK: - 底部
+
+    private var footer: some View {
+        VStack(spacing: 8) {
+            Button {
+                Task { await appState.updateAll() }
+            } label: {
+                HStack(spacing: 6) {
+                    if appState.isUpdatingAll {
+                        ProgressView().controlSize(.mini).tint(.white)
+                        if let prog = appState.updateAllProgress, prog.total > 0 {
+                            Text("更新中 \(prog.current)/\(prog.total)…").monospacedDigit()
+                        } else {
+                            Text("更新中…")
+                        }
+                    } else {
+                        Image(systemName: "arrow.down.circle.fill")
+                        Text(appState.remainingCount > 0 ? "全部更新（\(appState.remainingCount)）" : "全部更新")
+                            .monospacedDigit()
+                    }
+                }
+            }
+            .buttonStyle(BubblePrimaryButtonStyle())
+            .disabled(appState.remainingCount == 0 || appState.isUpdatingAll)
+
+            HStack(spacing: 4) {
+                BubbleFooterButton("打开主窗", systemImage: "macwindow") {
+                    WindowManager.openOrFocusMainWindow(openWindow: openWindow)
+                }
+                BubbleFooterButton("设置", systemImage: "gearshape") {
+                    WindowManager.openOrFocusSettingsWindow(openWindow: openWindow)
+                }
+                BubbleFooterButton("退出", systemImage: "power") {
+                    requestQuit(appState: appState)
+                }
+            }
+        }
+    }
 }
 
-/// 气泡底部轻量文字钮（带 hover 反馈与 ≥26pt 热区，去灰底凸起）
+/// 气泡主按钮：全宽实心强调色胶囊（禁用时降为浅底，深浅模式均可读）
+struct BubblePrimaryButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        BubblePrimaryBody(configuration: configuration)
+    }
+}
+
+private struct BubblePrimaryBody: View {
+    let configuration: ButtonStyleConfiguration
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        configuration.label
+            .font(DesignSystem.Typography.bodyBold)
+            .lineLimit(1)
+            .foregroundStyle(isEnabled ? Color.white : DesignSystem.Colors.textSecondary)
+            .frame(maxWidth: .infinity)
+            .frame(height: 32)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(isEnabled ? Color.accentColor : DesignSystem.Colors.field)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(isEnabled ? Color.white.opacity(0.18) : DesignSystem.Colors.cardStroke, lineWidth: 0.5)
+            )
+            .opacity(configuration.isPressed ? 0.8 : 1)
+            .contentShape(Rectangle())
+    }
+}
+
+/// 气泡底部次级动作（图标 + 文字，hover 浅底，≥28pt 热区）
 private struct BubbleFooterButton: View {
     let title: String
+    let systemImage: String
     let action: () -> Void
     @State private var isHovered: Bool = false
 
-    init(_ title: String, action: @escaping () -> Void) {
+    init(_ title: String, systemImage: String, action: @escaping () -> Void) {
         self.title = title
+        self.systemImage = systemImage
         self.action = action
     }
 
     var body: some View {
         Button(action: action) {
-            Text(title)
-                .font(DesignSystem.Typography.meta)
-                .foregroundStyle(isHovered ? DesignSystem.Colors.textPrimary : DesignSystem.Colors.textSecondary)
-                .frame(maxWidth: .infinity)
-                .frame(height: 26)
-                .background(
-                    RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
-                        .fill(isHovered ? DesignSystem.Colors.rowHoverBackground : Color.clear)
-                )
-                .contentShape(Rectangle())
+            HStack(spacing: 5) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 11, weight: .medium))
+                Text(title)
+                    .font(DesignSystem.Typography.meta.weight(.medium))
+            }
+            .foregroundStyle(isHovered ? DesignSystem.Colors.textPrimary : DesignSystem.Colors.textSecondary)
+            .frame(maxWidth: .infinity)
+            .frame(height: 28)
+            .background(
+                RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.control, style: .continuous)
+                    .fill(isHovered ? DesignSystem.Colors.rowHoverBackground : Color.clear)
+            )
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
     }
 }
 
-/// 菜单栏迷你行：20pt 图标 + 名称（优先截断）+ 等宽不折行版本胶囊 + 尾缀动作，悬停显浅底
+/// 菜单栏迷你行：22pt 图标 + 名称（优先截断）+ 等宽不折行版本 + 尾缀动作
 private struct MiniRowItem: View {
     let item: UpdateItem
     @ObservedObject var appState: AppState
 
     @State private var isHovered: Bool = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var status: AppState.ItemUpdateStatus {
         appState.updateStatuses[item.id] ?? .idle
@@ -237,57 +410,40 @@ private struct MiniRowItem: View {
     }
 
     var body: some View {
-        HStack(spacing: DesignSystem.Spacing.s) {
+        HStack(spacing: 10) {
             AppIconView(
                 name: item.name,
                 kind: item.kind,
                 sourceId: item.providerId,
                 path: matchedPath,
-                size: 20
+                size: 22
             )
 
-            Text(item.name)
-                .font(DesignSystem.Typography.bodyMedium)
-                .foregroundStyle(DesignSystem.Colors.textPrimary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .layoutPriority(0)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.name)
+                    .font(DesignSystem.Typography.bodyMedium)
+                    .foregroundStyle(DesignSystem.Colors.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                // 版本变迁等宽禁折行：横向紧张时始终截断名称而非版本号
+                DSVersionTransition(
+                    current: item.currentVersion,
+                    latest: item.latestVersion,
+                    font: .system(size: 10, design: .monospaced),
+                    latestFont: .system(size: 10, weight: .semibold, design: .monospaced)
+                )
+            }
+            .layoutPriority(0)
 
             Spacer(minLength: 4)
-
-            // 版本变迁等宽禁折行：横向紧张时始终截断名称而非版本号
-            HStack(spacing: 2) {
-                Text(item.currentVersion)
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(DesignSystem.Colors.textSecondary)
-                    .lineLimit(1)
-                if let latest = item.latestVersion {
-                    Text("→")
-                        .font(.system(size: 9))
-                        .foregroundStyle(DesignSystem.Colors.textTertiary)
-                        .lineLimit(1)
-                    Text(latest)
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .foregroundStyle(DesignSystem.Colors.textPrimary)
-                        .lineLimit(1)
-                }
-            }
-            .fixedSize(horizontal: true, vertical: false)
-            .layoutPriority(1)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(DesignSystem.Colors.subtleFill, in: RoundedRectangle(cornerRadius: DesignSystem.RowMetrics.badgeCornerRadius))
 
             miniActionArea
                 .fixedSize(horizontal: true, vertical: false)
                 .layoutPriority(1)
         }
-        .padding(.horizontal, DesignSystem.Spacing.s)
-        .frame(height: 36)
-        .background(
-            RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
-                .fill(isHovered ? DesignSystem.Colors.rowHoverBackground : Color.clear)
-        )
+        .padding(.horizontal, 10)
+        .frame(height: 44)
+        .background(isHovered ? DesignSystem.Colors.rowHoverBackground : Color.clear)
         .contentShape(Rectangle())
         .onHover { isHovered = $0 }
     }
@@ -310,23 +466,19 @@ private struct MiniRowItem: View {
                     Button("更新") {
                         Task { await appState.update(item) }
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
+                    .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
                     .help("通过 Homebrew 下载并安装新版本，应用会先退出，更新后由 Homebrew 接管管理")
                 } else if item.providerId.lowercased() == "apps" {
                     Button("更新") {
                         Task { await appState.update(item) }
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
+                    .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
                     .help("将启动该应用并触发其内置更新检查")
                 } else {
                     Button("更新") {
                         Task { await appState.update(item) }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.mini)
-                    .tint(DesignSystem.Colors.accent)
+                    .buttonStyle(DSCapsuleButtonStyle(kind: .prominent))
                     .help("立即更新")
                 }
 
@@ -338,7 +490,7 @@ private struct MiniRowItem: View {
                             let elapsed = Int(context.date.timeIntervalSince(start))
                             Text("\(elapsed)s")
                                 .font(.system(size: 10, design: .monospaced))
-                                .foregroundStyle(DesignSystem.Colors.textTertiary)
+                                .foregroundStyle(DesignSystem.Colors.textSecondary)
                                 .monospacedDigit()
                         }
                     }
@@ -347,40 +499,40 @@ private struct MiniRowItem: View {
             case .success(let newVersion):
                 HStack(spacing: 3) {
                     Image(systemName: "checkmark.circle.fill")
-                        .font(DesignSystem.Typography.meta)
-                        .foregroundStyle(DesignSystem.Colors.success)
+                        .font(.system(size: 11, weight: .semibold))
                     if let ver = newVersion ?? item.latestVersion {
                         Text(ver)
-                            .font(.system(size: 10, weight: .medium, design: .monospaced))
-                            .foregroundStyle(DesignSystem.Colors.success)
+                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
                             .lineLimit(1)
                     }
                 }
+                .foregroundStyle(DesignSystem.Colors.success)
 
             case .handoff(let message):
+                // 中性交接态：不是「已更新」，只说明已交给应用 / 下载页
                 HStack(spacing: 3) {
                     Image(systemName: "arrow.up.forward.circle")
-                        .font(DesignSystem.Typography.meta)
-                        .foregroundStyle(DesignSystem.Colors.textSecondary)
+                        .font(.system(size: 11, weight: .semibold))
                     Text(message)
                         .font(DesignSystem.Typography.meta)
-                        .foregroundStyle(DesignSystem.Colors.textSecondary)
                         .lineLimit(1)
-                        .frame(maxWidth: 72, alignment: .trailing)
+                        .frame(maxWidth: 84, alignment: .trailing)
                 }
+                .foregroundStyle(DesignSystem.Colors.handoff)
+                .help(message)
 
             case .failure(let message):
-                HStack(spacing: 4) {
+                HStack(spacing: 6) {
                     Text(message)
                         .font(DesignSystem.RowMetrics.badgeFont)
                         .foregroundStyle(DesignSystem.Colors.error)
                         .lineLimit(1)
                         .frame(maxWidth: 64, alignment: .trailing)
+                        .help(message)
                     Button("重试") {
                         Task { await appState.update(item) }
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
+                    .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
                 }
             }
         }

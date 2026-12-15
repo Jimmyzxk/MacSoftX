@@ -337,10 +337,6 @@ public struct SettingsView: View {
                     Text("版本 \(AppVersion.short)")
                         .font(DesignSystem.Typography.version)
                         .foregroundStyle(DesignSystem.Colors.textSecondary)
-
-                    Text("最好用的 Mac 软件管理工具")
-                        .font(DesignSystem.Typography.body)
-                        .foregroundStyle(DesignSystem.Colors.textSecondary)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, DesignSystem.Spacing.l)

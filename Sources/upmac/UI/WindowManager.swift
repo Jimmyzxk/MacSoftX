@@ -5,29 +5,17 @@ import AppKit
 @MainActor
 public enum WindowManager {
 
-    /// 移除 NSToolbar 里的侧栏折叠按钮
-    ///
-    /// `columnVisibility` 被锁死在 `.all`（侧栏不可折叠），该按钮点了没有任何反应，
-    /// 留着会让用户以为界面坏了。SwiftUI 的 `.toolbar(removing: .sidebarToggle)`
-    /// 在 macOS 26 下不生效，只能直接操作 NSToolbar。
-    /// 注意：窗口首次布局时 toolbar 可能尚未创建（为 nil），调用方需延迟重试一次。
-    public static func removeSidebarToggle(from window: NSWindow) {
-        guard let toolbar = window.toolbar else { return }
-        let indices = toolbar.items.enumerated()
-            .filter { $0.element.itemIdentifier.rawValue.localizedCaseInsensitiveContains("sidebar") }
-            .map(\.offset)
-            .reversed()
-        for index in indices {
-            toolbar.removeItem(at: index)
-        }
+    /// 主窗口可能出现的标题（当前标题 + 历史版本兼容）
+    static let mainWindowTitles: Set<String> = ["Macsoft X", "MSI", "UpMac"]
+
+    static func isMainWindow(_ window: NSWindow) -> Bool {
+        mainWindowTitles.contains(window.title)
     }
-    /// 统一打开或聚焦主窗
-    /// 激活应用后，若 NSApp.windows 中已存在 title == "最好用的 Mac 软件管理工具"（或旧标题兼容）的窗口则 makeKeyAndOrderFront 前置，否则才调用 openWindow(id: "main")
+
+    /// 统一打开或聚焦主窗：已存在主窗口则前置，否则才调用 openWindow(id: "main")
     public static func openOrFocusMainWindow(openWindow: OpenWindowAction) {
         NSApp.activate(ignoringOtherApps: true)
-        if let existing = NSApp.windows.first(where: {
-            $0.title == "最好用的 Mac 软件管理工具" || $0.title == "Macsoft X" || $0.title == "MSI" || $0.title == "UpMac"
-        }) {
+        if let existing = NSApp.windows.first(where: isMainWindow) {
             existing.deminiaturize(nil)
             existing.makeKeyAndOrderFront(nil)
         } else {
@@ -46,13 +34,9 @@ public enum WindowManager {
         }
     }
 
-    /// 将详情浮窗居中定位到主窗范围，若主窗不在屏幕上则屏幕居中兜底（迭代 2.10）
+    /// 将详情浮窗居中定位到主窗范围，若主窗不在屏幕上则屏幕居中兜底
     public static func centerDetailWindowRelativeToMainWindow(detailWindow: NSWindow) {
-        if let mainWindow = NSApp.windows.first(where: {
-            ($0.title == "最好用的 Mac 软件管理工具" || $0.title == "Macsoft X" || $0.title == "MSI" || $0.title == "UpMac") &&
-            $0.isVisible &&
-            !$0.isMiniaturized
-        }) {
+        if let mainWindow = NSApp.windows.first(where: { isMainWindow($0) && $0.isVisible && !$0.isMiniaturized }) {
             let mainFrame = mainWindow.frame
             let detailSize = detailWindow.frame.size
             let newX = mainFrame.origin.x + (mainFrame.width - detailSize.width) / 2.0
@@ -63,7 +47,7 @@ public enum WindowManager {
         }
     }
 
-    /// 统一打开或聚焦详情浮窗（居中于主窗范围，迭代 2.10）
+    /// 打开或聚焦独立详情窗（主窗口已改为内联 Inspector，此入口仅作兼容保留）
     public static func openOrFocusDetailWindow(openWindow: OpenWindowAction) {
         NSApp.activate(ignoringOtherApps: true)
         if let existing = NSApp.windows.first(where: { $0.title == "详情" }) {
