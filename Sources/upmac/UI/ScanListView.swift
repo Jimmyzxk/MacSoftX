@@ -164,7 +164,7 @@ public struct ScanListView: View {
                             )
                         }
                     }
-                    .padding(8)
+                    .padding(DesignSystem.Spacing.listOuterPadding)
                 }
             }
         }
@@ -200,18 +200,22 @@ public struct ScanListView: View {
     private var masMissingBanner: some View {
         HStack(spacing: DesignSystem.Spacing.s) {
             Image(systemName: "app.badge.checkmark")
-                .foregroundStyle(Color.blue)
+                .foregroundStyle(DesignSystem.Colors.accent)
                 .font(DesignSystem.Typography.meta)
 
-            Text("检测到 \(detectedMasAppsCount) 个 App Store 应用。安装 mas 后可管理其更新：")
+            Text("检测到 \(detectedMasAppsCount) 个 App Store 应用，安装 mas 后可管理更新")
                 .font(DesignSystem.Typography.meta)
                 .foregroundStyle(DesignSystem.Colors.textPrimary)
+                .lineLimit(1)
 
             Text("brew install mas")
-                .font(.system(size: 11, design: .monospaced))
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(DesignSystem.Colors.subtleFill, in: RoundedRectangle(cornerRadius: 4))
+                .font(DesignSystem.Typography.version)
+                .foregroundStyle(DesignSystem.Colors.textSecondary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, DesignSystem.RowMetrics.badgeHorizontalPadding)
+                .padding(.vertical, DesignSystem.RowMetrics.badgeVerticalPadding)
+                .background(DesignSystem.Colors.subtleFill, in: RoundedRectangle(cornerRadius: DesignSystem.RowMetrics.badgeCornerRadius))
 
             Button(copiedMasCommand ? "已复制" : "复制命令") {
                 NSPasteboard.general.clearContents()
@@ -237,26 +241,29 @@ public struct ScanListView: View {
                 }
             }
             .buttonStyle(.borderedProminent)
-            .tint(Color.blue)
+            .tint(DesignSystem.Colors.accent)
             .controlSize(.mini)
             .disabled(masInstaller.isInstalling)
 
-            Spacer()
+            Spacer(minLength: 4)
 
             Button {
                 isMasNoticeDismissed = true
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 10))
+                    .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(DesignSystem.Colors.textTertiary)
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("关闭提示")
+            .accessibilityLabel("关闭提示")
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
         .padding(.vertical, 7)
-        .background(Color.blue.opacity(0.08))
-        .overlay(Divider(), alignment: .bottom)
+        .background(DesignSystem.Colors.accent.opacity(0.08))
+        .overlay(alignment: .bottom) { DSHairline() }
     }
 
     // MARK: - 可见错误（过滤扫描中的源）
@@ -297,7 +304,7 @@ public struct ScanListView: View {
         return "\(name) 扫描失败，详情请查看终端模式（--scan）输出"
     }
 
-    // MARK: - 扫描中指示（11pt tertiary + 12pt 转圈）
+    // MARK: - 扫描中指示（11pt secondary + 12pt 转圈）
     private var scanningIndicator: some View {
         HStack(spacing: 6) {
             ProgressView()
@@ -305,15 +312,15 @@ public struct ScanListView: View {
                 .scaleEffect(0.7)
                 .frame(width: 12, height: 12)
             Text("正在扫描：\(scanningDisplayNames)")
-                .font(.system(size: 11))
-                .foregroundStyle(DesignSystem.Colors.textTertiary)
+                .font(DesignSystem.Typography.meta)
+                .foregroundStyle(DesignSystem.Colors.textSecondary)
                 .lineLimit(1)
             Spacer()
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 5)
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.3))
-        .overlay(Divider(), alignment: .bottom)
+        .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
+        .padding(.vertical, 6)
+        .background(DesignSystem.Colors.barBackground)
+        .overlay(alignment: .bottom) { DSHairline() }
     }
 
     private var scanningDisplayNames: String {
@@ -324,22 +331,27 @@ public struct ScanListView: View {
 
     // MARK: - 顶部细带错误横幅
     private var errorBanner: some View {
-        HStack(spacing: DesignSystem.Spacing.s) {
+        let combinedSummary = visibleErrors
+            .map { friendlyErrorMessage(providerId: $0.providerId, raw: $0.message) }
+            .joined(separator: "；")
+
+        return HStack(spacing: DesignSystem.Spacing.s) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(DesignSystem.Colors.warning)
                 .font(DesignSystem.Typography.meta)
 
             Text("扫描告警")
-                .font(DesignSystem.Typography.meta.weight(.bold))
+                .font(DesignSystem.Typography.meta.weight(.semibold))
+                .foregroundStyle(DesignSystem.Colors.textPrimary)
+                .fixedSize(horizontal: true, vertical: false)
 
-            ForEach(visibleErrors, id: \.providerId) { entry in
-                Text(friendlyErrorMessage(providerId: entry.providerId, raw: entry.message))
-                    .font(DesignSystem.Typography.meta)
-                    .foregroundStyle(DesignSystem.Colors.textSecondary)
-                    .lineLimit(1)
-            }
+            Text(combinedSummary)
+                .font(DesignSystem.Typography.meta)
+                .foregroundStyle(DesignSystem.Colors.textSecondary)
+                .lineLimit(2)
+                .truncationMode(.tail)
 
-            Spacer()
+            Spacer(minLength: 8)
 
             Button("关闭") {
                 appState.lastErrors.removeAll()
@@ -348,48 +360,70 @@ public struct ScanListView: View {
             .font(DesignSystem.Typography.meta)
             .foregroundStyle(DesignSystem.Colors.textSecondary)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 6)
-        .background(DesignSystem.Colors.warning.opacity(0.1))
-        .overlay(Divider(), alignment: .bottom)
+        .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
+        .padding(.vertical, 7)
+        .background(DesignSystem.Colors.warning.opacity(0.10))
+        .overlay(alignment: .bottom) { DSHairline() }
     }
 
     // MARK: - 批量更新条（保留逐项流转 + 总进度 2/5 · Spotify）
     private var batchActionBar: some View {
         VStack(spacing: 6) {
-            HStack {
+            HStack(spacing: DesignSystem.Spacing.s) {
                 if appState.isUpdatingAll, let prog = appState.updateAllProgress {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .scaleEffect(0.8)
+                        .frame(width: 14, height: 14)
+
                     Text("正在更新 \(prog.current)/\(prog.total) · \(prog.currentItemName)")
-                        .font(DesignSystem.Typography.meta.weight(.medium))
+                        .font(DesignSystem.Typography.bodyMedium)
+                        .monospacedDigit()
                         .foregroundStyle(DesignSystem.Colors.textPrimary)
                         .lineLimit(1)
                 } else {
-                    Text("\(updatableCount) 项可直接更新")
-                        .font(DesignSystem.Typography.bodyMedium)
-                        .foregroundStyle(DesignSystem.Colors.textSecondary)
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                        Text("\(updatableCount)")
+                            .font(DesignSystem.Typography.bodyBold)
+                            .monospacedDigit()
+                            .foregroundStyle(DesignSystem.Colors.textPrimary)
+                        Text("项可直接更新")
+                            .font(DesignSystem.Typography.body)
+                            .foregroundStyle(DesignSystem.Colors.textSecondary)
+                    }
+
                     if appState.manualFallbackCount > 0 {
-                        Text("另有 \(appState.manualFallbackCount) 项需应用内更新")
-                            .font(.system(size: 11))
-                            .foregroundStyle(DesignSystem.Colors.textTertiary)
-                    } else if appState.items.contains(where: { $0.needsSudo || $0.requiresLogin || $0.isSystemComponent }) {
-                        Text("（已自动跳过需管理员/登录/系统组件项）")
+                        Text("·")
                             .font(DesignSystem.Typography.meta)
                             .foregroundStyle(DesignSystem.Colors.textTertiary)
+                        Text("另有 \(appState.manualFallbackCount) 项需应用内更新")
+                            .font(DesignSystem.Typography.meta)
+                            .monospacedDigit()
+                            .foregroundStyle(DesignSystem.Colors.textTertiary)
+                            .lineLimit(1)
+                    } else if appState.items.contains(where: { $0.needsSudo || $0.requiresLogin || $0.isSystemComponent }) {
+                        Text("·")
+                            .font(DesignSystem.Typography.meta)
+                            .foregroundStyle(DesignSystem.Colors.textTertiary)
+                        Text("已跳过需管理员、登录或系统组件项")
+                            .font(DesignSystem.Typography.meta)
+                            .foregroundStyle(DesignSystem.Colors.textTertiary)
+                            .lineLimit(1)
                     }
                 }
-                Spacer()
+                Spacer(minLength: 8)
                 Button {
                     Task {
                         await appState.updateAll()
                     }
                 } label: {
                     if appState.isUpdatingAll {
-                        HStack(spacing: 6) {
-                            ProgressView().controlSize(.small)
+                        HStack(spacing: 5) {
+                            ProgressView().controlSize(.mini)
                             Text("更新中…")
                         }
                     } else {
-                        Label("全部更新 (\(updatableCount))", systemImage: "sparkles")
+                        Label("全部更新 (\(updatableCount))", systemImage: "arrow.down.circle.fill")
                     }
                 }
                 .buttonStyle(.borderedProminent)
@@ -401,68 +435,29 @@ public struct ScanListView: View {
                 ProgressView(value: Double(prog.current), total: Double(prog.total))
                     .progressViewStyle(.linear)
                     .tint(DesignSystem.Colors.accent)
-                    .animation(.easeInOut(duration: 0.3), value: prog.current)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: prog.current)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.5))
-        .overlay(Divider(), alignment: .bottom)
+        .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
+        .padding(.vertical, DesignSystem.Spacing.s)
+        .background(DesignSystem.Colors.barBackground)
+        .overlay(alignment: .bottom) { DSHairline() }
     }
 
-    // MARK: - 收敛的空状态（48pt 渐变圆底白勾 + 11pt secondary 说明 + 居中上移 1/3 + 一次性 spring 入场，零常驻闪烁，移除内容区扫描按钮）
+    // MARK: - 收敛的空状态（仅在无错误且待更新为 0 时出现，一次性 spring 入场，零常驻闪烁）
     private var compactCelebrationState: some View {
-        VStack(spacing: 14) {
-            Spacer()
-
-            ZStack {
-                Circle()
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 0.20, green: 0.82, blue: 0.48),
-                                Color(red: 0.10, green: 0.68, blue: 0.38)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .frame(width: 48, height: 48)
-                    .shadow(color: Color.black.opacity(0.12), radius: 6, y: 3)
-
-                Image(systemName: "checkmark")
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(Color.white)
-                    .frame(width: 22, height: 22)
-            }
-
-            VStack(spacing: 4) {
-                Text("所有软件均是最新版本")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(DesignSystem.Colors.textPrimary)
-
-                if let lastScan = appState.lastScanDate {
-                    Text("上次扫描 \(lastScan.formatted(date: .omitted, time: .shortened))")
-                        .font(.system(size: 11))
-                        .foregroundStyle(DesignSystem.Colors.textSecondary)
-                } else {
-                    Text("所有软件包均处于最新版本")
-                        .font(.system(size: 11))
-                        .foregroundStyle(DesignSystem.Colors.textSecondary)
-                }
-            }
-
-            Spacer()
-            Spacer()
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .scaleEffect(hasAppeared ? 1.0 : (reduceMotion ? 1.0 : 0.90))
+        DSEmptyStateView(
+            style: .success(systemImage: "checkmark"),
+            title: "所有软件均是最新版本",
+            subtitle: appState.lastScanDate.map { "上次扫描 \($0.formatted(date: .omitted, time: .shortened))" } ?? "当前暂无待更新软件"
+        )
+        .scaleEffect(hasAppeared ? 1.0 : (reduceMotion ? 1.0 : 0.92))
         .opacity(hasAppeared ? 1.0 : 0.0)
         .onAppear {
             if reduceMotion {
                 hasAppeared = true
             } else {
-                withAnimation(.spring(response: 0.42, dampingFraction: 0.72)) {
+                withAnimation(.spring(response: 0.38, dampingFraction: 0.76)) {
                     hasAppeared = true
                 }
             }
@@ -471,69 +466,29 @@ public struct ScanListView: View {
 
     // MARK: - 全源失败（与"全部最新"严格区分，docs/08 §6.6 状态诚实性）
     private var allSourcesFailedState: some View {
-        VStack(spacing: 14) {
-            Spacer()
-
-            ZStack {
-                Circle()
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 0.98, green: 0.65, blue: 0.22),
-                                Color(red: 0.92, green: 0.48, blue: 0.12)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .frame(width: 48, height: 48)
-                    .shadow(color: Color.black.opacity(0.12), radius: 6, y: 3)
-
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 19, weight: .bold))
-                    .foregroundStyle(Color.white)
-                    .frame(width: 22, height: 22)
-            }
-
-            VStack(spacing: 4) {
-                Text("本次扫描未完成")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(DesignSystem.Colors.textPrimary)
-
-                Text("\(appState.lastErrors.count) 个来源获取失败，请检查网络连接或对应工具是否正常")
-                    .font(.system(size: 11))
-                    .foregroundStyle(DesignSystem.Colors.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 40)
-            }
-
+        DSEmptyStateView(
+            style: .warning(systemImage: "exclamationmark.triangle.fill"),
+            title: "本次扫描未完成",
+            subtitle: "\(appState.lastErrors.count) 个来源获取失败，请检查网络连接或对应工具是否正常"
+        ) {
             Button {
                 Task { await appState.reloadAll() }
             } label: {
-                Text("重新扫描")
-                    .font(.system(size: 12, weight: .medium))
+                Label("立即扫描", systemImage: "arrow.clockwise")
             }
             .buttonStyle(.bordered)
+            .controlSize(.small)
             .disabled(appState.isLoading)
-
-            Spacer()
-            Spacer()
+            .padding(.top, DesignSystem.Spacing.xs)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: - 搜索无结果
     private var searchEmptyState: some View {
-        VStack(spacing: 8) {
-            Spacer()
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 32))
-                .foregroundStyle(DesignSystem.Colors.textSecondary)
-            Text("未找到匹配的待更新软件")
-                .font(DesignSystem.Typography.meta)
-                .foregroundStyle(DesignSystem.Colors.textSecondary)
-            Spacer()
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        DSEmptyStateView(
+            style: .neutral(systemImage: "magnifyingglass"),
+            title: "未找到匹配的待更新软件",
+            subtitle: "尝试调整搜索关键词或切换筛选类别"
+        )
     }
 }

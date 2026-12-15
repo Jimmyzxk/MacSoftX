@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 /// Macsoft X 设计系统 Token 唯一出口
 /// 严格遵循 docs/08-design-spec.md、docs/09-art-direction.md 与 docs/10-branding-sidebar.md
@@ -14,22 +15,33 @@ public enum DesignSystem {
         public static let warning = Color.orange
         /// 成功（系统绿）
         public static let success = Color.green
+        /// 系统组件徽章（深浅模式自适应蓝灰，确保 WCAG AA 对比度）
+        public static let systemBadge = Color(nsColor: NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            return isDark
+                ? NSColor(srgbRed: 0.52, green: 0.76, blue: 0.96, alpha: 1.0)
+                : NSColor(srgbRed: 0.24, green: 0.46, blue: 0.68, alpha: 1.0)
+        })
 
         /// 文本主要
         public static let textPrimary = Color.primary
         /// 文本次要
         public static let textSecondary = Color.secondary
         /// 文本三级（Color 无静态 tertiary，按 0.4 透明度保证类型一致与消费端兼容）
-        public static let textTertiary = Color.primary.opacity(0.4)
+        public static let textTertiary = Color.primary.opacity(0.42)
 
         /// 卡片浅色背景底
         public static let cardBackground = Color.primary.opacity(0.04)
         /// 徽章与胶囊浅底
         public static let subtleFill = Color.primary.opacity(0.06)
+        /// 内容区顶/底统计与操作栏统一底色
+        public static let barBackground = Color(nsColor: .controlBackgroundColor).opacity(0.55)
 
-        /// 内容行 hover 背景：primary 6%（迭代 2.10）
-        public static let rowHoverBackground = Color.primary.opacity(0.06)
-        /// 分组间隔 hairline: primary 8%（docs/09 §4）
+        /// 内容行 hover 背景：primary 5%（docs/09 §6 纯 primary 透明度阶）
+        public static let rowHoverBackground = Color.primary.opacity(0.05)
+        /// 内容行选中背景：primary 10%（docs/09 §6 纯 primary 透明度阶）
+        public static let rowSelectedBackground = Color.primary.opacity(0.10)
+        /// 分组间隔与边框 hairline: primary 8%（docs/09 §4）
         public static let hairline = Color.primary.opacity(0.08)
     }
 
@@ -51,6 +63,11 @@ public enum DesignSystem {
         public static let l: CGFloat = 16
         public static let xl: CGFloat = 24
 
+        /// 内容区基准水平边距：16pt（顶栏/横幅/列表内容/底栏统一对齐基线）
+        public static let contentHorizontal: CGFloat = 16
+        /// 列表容器外边距：8pt（配合行内水平 8pt = 16pt 对齐，hover 底块左右自然对称缩进 8pt）
+        public static let listOuterPadding: CGFloat = 8
+
         /// 内容区标准行高：56pt（增加呼吸感，迭代 2.10）
         public static let rowHeight: CGFloat = 56
         /// 行内图标标准尺寸：36pt（docs/09 §4）
@@ -63,27 +80,29 @@ public enum DesignSystem {
         public static let minTouchTarget: CGFloat = 28
     }
 
-    // MARK: - 列表行布局度量（ScanRowView / InventoryRowView 共用，迭代 2.11）
+    // MARK: - 列表行布局度量（ScanRowView / InventoryRowView / CleanupView 共用）
     public enum RowMetrics {
         /// 行高：56pt（与 Spacing.rowHeight 对齐）
         public static let rowHeight: CGFloat = 56
         /// 行内图标尺寸：36pt（与 Spacing.iconSize 对齐）
         public static let iconSize: CGFloat = 36
-        /// 行首内边距：16pt
+        /// 行首内边距：16pt（独立使用场景兼容保留）
         public static let leadingPadding: CGFloat = 16
+        /// 列表容器内行水平内边距：8pt（与 listOuterPadding 8pt 叠加 = 16pt 基准线）
+        public static let horizontalPadding: CGFloat = 8
         /// 徽章字体：10pt medium
         public static let badgeFont = Font.system(size: 10, weight: .medium)
         /// 徽章水平内边距：6pt
         public static let badgeHorizontalPadding: CGFloat = 6
         /// 徽章垂直内边距：2pt
         public static let badgeVerticalPadding: CGFloat = 2
-        /// 徽章圆角：4pt（胶囊退化为小圆角胶囊，增强统一感）
+        /// 徽章圆角：4pt（紧凑圆角胶囊，全应用徽章统一形态）
         public static let badgeCornerRadius: CGFloat = 4
         /// 徽章字体备用（语义同 badgeFont）
         public static let badgeFontAlternative = Font.system(size: 10, weight: .medium, design: .rounded)
     }
 
-    // MARK: - 类型标尺（六档严格规范，docs/09 §2 & 迭代 2.10）
+    // MARK: - 类型标尺（六档严格规范，docs/09 §2）
     public enum Typography {
         /// 1. 大数字：34pt rounded bold（侧栏头部剩余数）
         public static let metricLarge = Font.system(size: 34, weight: .bold, design: .rounded)
@@ -91,14 +110,14 @@ public enum DesignSystem {
         /// 2. 页面标题：22pt bold
         public static let pageTitle = Font.system(size: 22, weight: .bold)
 
-        /// 3. 区块头：13pt semibold secondary（分组标题）
+        /// 3. 区块头：13pt semibold（分组标题 / 空态主标题）
         public static let sectionHeader = Font.system(size: 13, weight: .semibold)
         public static let headline = Font.system(size: 13, weight: .semibold)
 
-        /// 4. 正文：13pt regular（行名称 14pt medium，迭代 2.10）
+        /// 4. 正文：13pt regular（名称行 13pt medium，严格遵循 docs/09 §2）
         public static let body = Font.system(size: 13, weight: .regular)
-        public static let bodyMedium = Font.system(size: 14, weight: .medium)
-        public static let bodyBold = Font.system(size: 14, weight: .medium)
+        public static let bodyMedium = Font.system(size: 13, weight: .medium)
+        public static let bodyBold = Font.system(size: 13, weight: .semibold)
         public static let subheadline = Font.system(size: 13, weight: .regular)
 
         /// 5. 元信息：11pt regular secondary（副标题/路径/时间）
@@ -107,10 +126,248 @@ public enum DesignSystem {
         public static let caption2 = Font.system(size: 11, weight: .regular)
         public static let footnote = Font.system(size: 11, weight: .regular)
 
-        /// 6. 徽章：11pt rounded medium（计数/版本胶囊）
+        /// 6. 徽章与版本：11pt rounded medium / 11pt monospaced
         public static let badge = Font.system(size: 11, weight: .medium, design: .rounded)
         public static let version = Font.system(size: 11, weight: .regular, design: .monospaced)
+        public static let versionMedium = Font.system(size: 11, weight: .medium, design: .monospaced)
         public static let number = Font.system(size: 11, weight: .medium, design: .rounded)
+    }
+}
+
+// MARK: - 共享基础视觉原语（确保全应用徽章/分割线/版本号/空态一致）
+
+/// 统一细分割线（深浅模式柔和过渡，替代生硬系统 Divider）
+public struct DSHairline: View {
+    public init() {}
+
+    public var body: some View {
+        Rectangle()
+            .fill(DesignSystem.Colors.hairline)
+            .frame(height: 1)
+    }
+}
+
+/// 统一语义徽章（同语义同色同形：10pt medium，h6/v2，4pt 圆角，14% 浅底）
+public struct DSBadge: View {
+    let text: String
+    let foreground: Color
+    let background: Color
+    let systemImage: String?
+    let dotColor: Color?
+
+    public init(
+        _ text: String,
+        color: Color,
+        systemImage: String? = nil
+    ) {
+        self.text = text
+        self.foreground = color
+        self.background = color.opacity(0.14)
+        self.systemImage = systemImage
+        self.dotColor = nil
+    }
+
+    public init(
+        neutral text: String,
+        systemImage: String? = nil,
+        dotColor: Color? = nil
+    ) {
+        self.text = text
+        self.foreground = DesignSystem.Colors.textSecondary
+        self.background = DesignSystem.Colors.subtleFill
+        self.systemImage = systemImage
+        self.dotColor = dotColor
+    }
+
+    public var body: some View {
+        HStack(spacing: 4) {
+            if let dotColor {
+                Circle()
+                    .fill(dotColor)
+                    .frame(width: DesignSystem.Spacing.dotSize, height: DesignSystem.Spacing.dotSize)
+            } else if let systemImage {
+                Image(systemName: systemImage)
+                    .font(.system(size: 9, weight: .semibold))
+            }
+            Text(text)
+                .font(DesignSystem.RowMetrics.badgeFont)
+                .lineLimit(1)
+        }
+        .foregroundStyle(foreground)
+        .padding(.horizontal, DesignSystem.RowMetrics.badgeHorizontalPadding)
+        .padding(.vertical, DesignSystem.RowMetrics.badgeVerticalPadding)
+        .background(background, in: RoundedRectangle(cornerRadius: DesignSystem.RowMetrics.badgeCornerRadius))
+        .fixedSize(horizontal: true, vertical: false)
+    }
+}
+
+/// 统一版本号过渡展示（等宽、禁止折行，空间不足由名称截断）
+public struct DSVersionTransition: View {
+    let current: String
+    let latest: String?
+    let font: Font
+    let latestFont: Font
+
+    public init(
+        current: String,
+        latest: String?,
+        font: Font = DesignSystem.Typography.version,
+        latestFont: Font = DesignSystem.Typography.versionMedium
+    ) {
+        self.current = current
+        self.latest = latest
+        self.font = font
+        self.latestFont = latestFont
+    }
+
+    public var body: some View {
+        HStack(spacing: 4) {
+            Text(current)
+                .font(font)
+                .foregroundStyle(DesignSystem.Colors.textSecondary)
+                .lineLimit(1)
+
+            if let latest {
+                Text("→")
+                    .font(DesignSystem.Typography.meta)
+                    .foregroundStyle(DesignSystem.Colors.textTertiary)
+                    .lineLimit(1)
+
+                Text(latest)
+                    .font(latestFont)
+                    .foregroundStyle(DesignSystem.Colors.textPrimary)
+                    .lineLimit(1)
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+}
+
+/// 统一空态 / 错误态基础框架（克制圆标 + 13pt semibold 标题 + 11pt secondary 说明）
+public struct DSEmptyStateView<Action: View>: View {
+    public enum Style {
+        case neutral(systemImage: String)
+        case success(systemImage: String)
+        case warning(systemImage: String)
+        case error(systemImage: String)
+    }
+
+    let style: Style
+    let title: String
+    let subtitle: String?
+    let action: Action
+
+    public init(
+        style: Style,
+        title: String,
+        subtitle: String? = nil,
+        @ViewBuilder action: () -> Action
+    ) {
+        self.style = style
+        self.title = title
+        self.subtitle = subtitle
+        self.action = action()
+    }
+
+    public var body: some View {
+        VStack(spacing: DesignSystem.Spacing.m) {
+            Spacer()
+
+            emblem
+
+            VStack(spacing: DesignSystem.Spacing.xs) {
+                Text(title)
+                    .font(DesignSystem.Typography.headline)
+                    .foregroundStyle(DesignSystem.Colors.textPrimary)
+
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(DesignSystem.Typography.meta)
+                        .foregroundStyle(DesignSystem.Colors.textSecondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 320)
+                }
+            }
+
+            action
+
+            Spacer()
+            Spacer()
+        }
+        .padding(.horizontal, DesignSystem.Spacing.xl)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    private var emblem: some View {
+        switch style {
+        case .neutral(let symbol):
+            ZStack {
+                Circle()
+                    .fill(DesignSystem.Colors.subtleFill)
+                    .overlay(
+                        Circle()
+                            .strokeBorder(DesignSystem.Colors.hairline, lineWidth: 0.5)
+                    )
+                    .frame(width: 44, height: 44)
+                Image(systemName: symbol)
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(DesignSystem.Colors.textSecondary)
+            }
+        case .success(let symbol):
+            ZStack {
+                Circle()
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 0.20, green: 0.78, blue: 0.46),
+                                Color(red: 0.12, green: 0.64, blue: 0.36)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .frame(width: 46, height: 46)
+                    .shadow(color: DesignSystem.Colors.success.opacity(0.20), radius: 6, y: 2)
+                Image(systemName: symbol)
+                    .font(.system(size: 19, weight: .bold))
+                    .foregroundStyle(Color.white)
+            }
+        case .warning(let symbol):
+            ZStack {
+                Circle()
+                    .fill(DesignSystem.Colors.warning.opacity(0.15))
+                    .overlay(
+                        Circle()
+                            .strokeBorder(DesignSystem.Colors.warning.opacity(0.28), lineWidth: 0.5)
+                    )
+                    .frame(width: 46, height: 46)
+                Image(systemName: symbol)
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(DesignSystem.Colors.warning)
+            }
+        case .error(let symbol):
+            ZStack {
+                Circle()
+                    .fill(DesignSystem.Colors.error.opacity(0.14))
+                    .overlay(
+                        Circle()
+                            .strokeBorder(DesignSystem.Colors.error.opacity(0.26), lineWidth: 0.5)
+                    )
+                    .frame(width: 46, height: 46)
+                Image(systemName: symbol)
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(DesignSystem.Colors.error)
+            }
+        }
+    }
+}
+
+public extension DSEmptyStateView where Action == EmptyView {
+    init(style: Style, title: String, subtitle: String? = nil) {
+        self.init(style: style, title: title, subtitle: subtitle) {
+            EmptyView()
+        }
     }
 }
 

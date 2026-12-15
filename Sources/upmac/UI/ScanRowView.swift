@@ -66,40 +66,29 @@ public struct ScanRowView: View {
 
             // 两行结构（行 1：名称 13pt medium + 右侧徽章组；行 2：元信息 11pt secondary）
             VStack(alignment: .leading, spacing: 2) {
-                // 行 1：名称 13pt medium + 状态徽章（与 InventoryRowView 同语义同色同形，Badge 10pt medium h6/v2 corner 4）
+                // 行 1：名称 13pt medium + 状态徽章（同语义同色同形，空间不足截断名称而非徽章/版本号）
                 HStack(spacing: 6) {
                     Text(item.name)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(DesignSystem.Typography.bodyMedium)
                         .foregroundStyle(DesignSystem.Colors.textPrimary)
                         .lineLimit(1)
+                        .truncationMode(.tail)
 
                     if item.isSystemComponent {
-                        Text("系统组件")
-                            .font(DesignSystem.RowMetrics.badgeFont)
-                            .foregroundStyle(Color(red: 0.35, green: 0.55, blue: 0.75))
-                            .padding(.horizontal, DesignSystem.RowMetrics.badgeHorizontalPadding)
-                            .padding(.vertical, DesignSystem.RowMetrics.badgeVerticalPadding)
-                            .background(Color(red: 0.35, green: 0.55, blue: 0.75).opacity(0.12), in: RoundedRectangle(cornerRadius: DesignSystem.RowMetrics.badgeCornerRadius))
+                        DSBadge("系统组件", color: DesignSystem.Colors.systemBadge)
+                            .help("macOS 自带组件，随系统更新")
                     } else if item.needsSudo {
-                        Text("需管理员")
-                            .font(DesignSystem.RowMetrics.badgeFont)
-                            .foregroundStyle(DesignSystem.Colors.warning)
-                            .padding(.horizontal, DesignSystem.RowMetrics.badgeHorizontalPadding)
-                            .padding(.vertical, DesignSystem.RowMetrics.badgeVerticalPadding)
-                            .background(DesignSystem.Colors.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: DesignSystem.RowMetrics.badgeCornerRadius))
+                        DSBadge("需管理员", color: DesignSystem.Colors.warning)
+                            .help("需要管理员提权，请在终端中使用 sudo 命令执行更新")
                     }
 
                     if item.requiresLogin {
-                        Text("需登录")
-                            .font(DesignSystem.RowMetrics.badgeFont)
-                            .foregroundStyle(DesignSystem.Colors.textSecondary)
-                            .padding(.horizontal, DesignSystem.RowMetrics.badgeHorizontalPadding)
-                            .padding(.vertical, DesignSystem.RowMetrics.badgeVerticalPadding)
-                            .background(DesignSystem.Colors.subtleFill, in: RoundedRectangle(cornerRadius: DesignSystem.RowMetrics.badgeCornerRadius))
+                        DSBadge(neutral: "需登录")
+                            .help("需要登录账户后方可更新")
                     }
                 }
 
-                // 行 2：元信息 11pt secondary 用 · 分隔（来源 · 当前版本 → 目标版本，版本过渡统一：旧 secondary 箭头 新 primary medium 等宽）
+                // 行 2：元信息 11pt secondary 用 · 分隔（来源 · 当前版本 → 目标版本，版本号等宽禁折行）
                 HStack(spacing: 4) {
                     Circle()
                         .fill(EcosystemTheme.color(for: item.providerId))
@@ -108,50 +97,42 @@ public struct ScanRowView: View {
                     Text(EcosystemTheme.displayName(for: item.providerId))
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textSecondary)
+                        .lineLimit(1)
 
                     Text("·")
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textTertiary)
 
-                    Text(item.currentVersion)
-                        .font(DesignSystem.Typography.version)
-                        .foregroundStyle(DesignSystem.Colors.textSecondary)
-
-                    Image(systemName: "arrow.right")
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(DesignSystem.Colors.textTertiary)
-
-                    Text(item.latestVersion ?? "?")
-                        .font(DesignSystem.Typography.version.weight(.medium))
-                        .foregroundStyle(DesignSystem.Colors.textPrimary)
-
-                    // 类型标签统一为副行 10pt tertiary 小字或省略：此处省略，类型由图标隐式表达
+                    DSVersionTransition(
+                        current: item.currentVersion,
+                        latest: item.latestVersion ?? "?"
+                    )
                 }
             }
 
             Spacer(minLength: 8)
 
-            // 尾缀操作钮（与 InventoryRowView 统一 hover 按钮区逻辑：hover/选中/状态非 idle 时显现）
+            // 尾缀操作钮（仅在悬停/选中/非 idle 状态显现，消除常驻噪音）
             actionArea
-                .opacity((isHovered || isSelected || status != .idle || item.requiresLogin || item.needsSudo || item.isSystemComponent) ? 1.0 : 0.0)
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: isHovered || isSelected)
+                .opacity((isHovered || isSelected || status != .idle) ? 1.0 : 0.0)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: isHovered || isSelected || status != .idle)
         }
-        .padding(.horizontal, DesignSystem.RowMetrics.leadingPadding)
+        .padding(.horizontal, DesignSystem.RowMetrics.horizontalPadding)
         .frame(height: DesignSystem.RowMetrics.rowHeight)
         .background(
             RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
                 .fill(
                     isSelected
-                        ? Color(nsColor: .quaternaryLabelColor)
+                        ? DesignSystem.Colors.rowSelectedBackground
                         : (isHovered ? DesignSystem.Colors.rowHoverBackground : Color.clear)
                 )
         )
         .overlay(alignment: .leading) {
             if isSelected {
                 RoundedRectangle(cornerRadius: 1.5)
-                    .fill(EcosystemTheme.heroGradient)
+                    .fill(DesignSystem.Colors.accent)
                     .frame(width: 3)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, 10)
             }
         }
         .overlay(alignment: .bottom) {
@@ -161,7 +142,7 @@ public struct ScanRowView: View {
                     .tint(DesignSystem.Colors.accent)
                     .frame(height: 2)
                     .clipShape(Capsule())
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, DesignSystem.RowMetrics.horizontalPadding)
                     .padding(.bottom, 1)
             }
         }
@@ -228,16 +209,19 @@ public struct ScanRowView: View {
 
     @ViewBuilder
     private var actionArea: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: DesignSystem.Spacing.s) {
             Button {
                 onDetail?()
             } label: {
                 Text("详情")
                     .font(DesignSystem.Typography.meta)
                     .foregroundStyle(DesignSystem.Colors.textSecondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
-            .padding(.horizontal, 4)
+            .accessibilityLabel("查看 \(item.name) 详情")
 
             if item.isSystemComponent {
                 Button("更新") {}
@@ -245,22 +229,9 @@ public struct ScanRowView: View {
                     .controlSize(.small)
                     .disabled(true)
                     .help("macOS 自带组件，随系统更新")
-            } else if item.requiresLogin {
-                Text("需登录")
-                    .font(DesignSystem.RowMetrics.badgeFont)
-                    .foregroundStyle(DesignSystem.Colors.textSecondary)
-                    .padding(.horizontal, DesignSystem.RowMetrics.badgeHorizontalPadding)
-                    .padding(.vertical, DesignSystem.RowMetrics.badgeVerticalPadding)
-                    .background(DesignSystem.Colors.subtleFill, in: RoundedRectangle(cornerRadius: DesignSystem.RowMetrics.badgeCornerRadius))
-                    .help("需要登录账户后方可更新")
-            } else if item.needsSudo {
-                Text("需管理员")
-                    .font(DesignSystem.RowMetrics.badgeFont)
-                    .foregroundStyle(DesignSystem.Colors.warning)
-                    .padding(.horizontal, DesignSystem.RowMetrics.badgeHorizontalPadding)
-                    .padding(.vertical, DesignSystem.RowMetrics.badgeVerticalPadding)
-                    .background(DesignSystem.Colors.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: DesignSystem.RowMetrics.badgeCornerRadius))
-                    .help("需要管理员提权，请在终端中使用 sudo 命令执行更新")
+            } else if item.requiresLogin || item.needsSudo {
+                // 状态徽章已在行 1 展示，此处不重复堆叠同类胶囊
+                EmptyView()
             } else {
                 switch status {
                 case .idle:
@@ -276,12 +247,7 @@ public struct ScanRowView: View {
                         Button {
                             Task { await appState.update(item) }
                         } label: {
-                            HStack(spacing: 3) {
-                                Image(systemName: "arrow.up.forward.app")
-                                    .font(.system(size: 9))
-                                Text("打开下载页")
-                                    .font(DesignSystem.RowMetrics.badgeFont)
-                            }
+                            Label("打开下载页", systemImage: "arrow.up.forward.app")
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(DesignSystem.Colors.accent)
@@ -291,12 +257,7 @@ public struct ScanRowView: View {
                         Button {
                             Task { await appState.update(item) }
                         } label: {
-                            HStack(spacing: 3) {
-                                Image(systemName: "arrow.up.forward.app")
-                                    .font(.system(size: 9))
-                                Text("内置更新器")
-                                    .font(DesignSystem.RowMetrics.badgeFont)
-                            }
+                            Label("内置更新器", systemImage: "arrow.up.forward.app")
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
@@ -316,56 +277,64 @@ public struct ScanRowView: View {
                 case .updating:
                     HStack(spacing: 5) {
                         ProgressView()
-                            .controlSize(.small)
-                        Text("更新中")
+                            .controlSize(.mini)
+                        Text("更新中…")
                             .font(DesignSystem.Typography.meta)
                             .foregroundStyle(DesignSystem.Colors.textSecondary)
                         if let start = appState.updateStartedAt[item.id] {
                             TimelineView(.periodic(from: start, by: 1)) { context in
                                 let elapsed = Int(context.date.timeIntervalSince(start))
-                                Text("· \(elapsed)s")
-                                    .font(DesignSystem.Typography.meta)
+                                Text("\(elapsed)s")
+                                    .font(DesignSystem.Typography.version)
                                     .foregroundStyle(DesignSystem.Colors.textTertiary)
                                     .monospacedDigit()
                             }
                         }
                     }
-                    .padding(.horizontal, 6)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 4)
 
                 case .success(let newVersion):
                     HStack(spacing: 4) {
                         Image(systemName: "checkmark.circle.fill")
+                            .font(DesignSystem.Typography.meta)
                             .foregroundStyle(DesignSystem.Colors.success)
                         if let ver = newVersion ?? item.latestVersion {
-                            Text("已更新 \(ver)")
-                                .font(DesignSystem.Typography.version.weight(.medium))
+                            Text("已更新 → \(ver)")
+                                .font(DesignSystem.Typography.versionMedium)
                                 .foregroundStyle(DesignSystem.Colors.success)
+                                .lineLimit(1)
                         } else {
                             Text("已更新")
                                 .font(DesignSystem.Typography.meta.weight(.medium))
                                 .foregroundStyle(DesignSystem.Colors.success)
                         }
                     }
-                    .padding(.horizontal, 6)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 4)
 
                 case .handoff(let message):
                     HStack(spacing: 4) {
                         Image(systemName: "arrow.up.forward.circle")
+                            .font(DesignSystem.Typography.meta)
                             .foregroundStyle(DesignSystem.Colors.textSecondary)
                         Text(message)
-                            .font(.system(size: 11))
+                            .font(DesignSystem.Typography.meta)
                             .foregroundStyle(DesignSystem.Colors.textSecondary)
                             .lineLimit(1)
                     }
-                    .padding(.horizontal, 6)
+                    .padding(.horizontal, 4)
 
                 case .failure(let message):
                     HStack(spacing: 6) {
+                        Image(systemName: "exclamationmark.circle.fill")
+                            .font(DesignSystem.Typography.meta)
+                            .foregroundStyle(DesignSystem.Colors.error)
                         Text(message)
                             .font(DesignSystem.Typography.meta)
                             .foregroundStyle(DesignSystem.Colors.error)
                             .lineLimit(2)
-                            .frame(maxWidth: 140, alignment: .trailing)
+                            .frame(maxWidth: 160, alignment: .trailing)
 
                         Button("重试") {
                             Task {

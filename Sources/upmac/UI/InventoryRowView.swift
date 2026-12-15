@@ -11,6 +11,7 @@ public struct InventoryRowView: View {
     let onDetail: (() -> Void)?
 
     @State private var isHovered: Bool = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var isCaskUpdatable: Bool { caskLatestVersion != nil }
 
@@ -47,17 +48,13 @@ public struct InventoryRowView: View {
                 // 决策：有价值的「可更新」用主色常显，降噪的「内置更新器」降级为 hover 才显现
                 HStack(spacing: 6) {
                     Text(item.name)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(DesignSystem.Typography.bodyMedium)
                         .foregroundStyle(DesignSystem.Colors.textPrimary)
                         .lineLimit(1)
+                        .truncationMode(.tail)
 
                     if isCaskUpdatable, let latest = caskLatestVersion {
-                        Text("可更新")
-                            .font(DesignSystem.RowMetrics.badgeFont)
-                            .foregroundStyle(DesignSystem.Colors.accent)
-                            .padding(.horizontal, DesignSystem.RowMetrics.badgeHorizontalPadding)
-                            .padding(.vertical, DesignSystem.RowMetrics.badgeVerticalPadding)
-                            .background(DesignSystem.Colors.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: DesignSystem.RowMetrics.badgeCornerRadius))
+                        DSBadge("可更新", color: DesignSystem.Colors.accent)
                             .help("检测到新版本 \(latest)，点击详情查看下载页")
                     } else if item.status == .unmanaged {
                         Button {
@@ -65,25 +62,16 @@ public struct InventoryRowView: View {
                                 NSWorkspace.shared.open(URL(fileURLWithPath: path))
                             }
                         } label: {
-                            HStack(spacing: 3) {
-                                Image(systemName: "arrow.up.forward.app")
-                                    .font(.system(size: 9))
-                                Text("内置更新器")
-                                    .font(DesignSystem.RowMetrics.badgeFont)
-                            }
-                            .foregroundStyle(DesignSystem.Colors.warning)
-                            .padding(.horizontal, DesignSystem.RowMetrics.badgeHorizontalPadding)
-                            .padding(.vertical, DesignSystem.RowMetrics.badgeVerticalPadding)
-                            .background(DesignSystem.Colors.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: DesignSystem.RowMetrics.badgeCornerRadius))
+                            DSBadge("内置更新器", color: DesignSystem.Colors.warning, systemImage: "arrow.up.forward.app")
                         }
                         .buttonStyle(.plain)
                         .help("此类应用由自身携带的更新器管理，Macsoft X 无法代查更新")
                         .opacity((isHovered || isSelected) ? 1.0 : 0.0)
-                        .animation(.easeInOut(duration: 0.15), value: isHovered || isSelected)
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: isHovered || isSelected)
                     }
                 }
 
-                // 行 2：元信息 11pt secondary 用 · 分隔（来源 · 版本 · 路径简写）
+                // 行 2：元信息 11pt secondary 用 · 分隔（来源 · 版本 · 路径简写，版本号等宽禁折行）
                 HStack(spacing: 4) {
                     Circle()
                         .fill(EcosystemTheme.color(for: item.sourceId))
@@ -92,6 +80,8 @@ public struct InventoryRowView: View {
                     Text(item.sourceDisplayName)
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textSecondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
 
                     Text("·")
                         .font(DesignSystem.Typography.meta)
@@ -100,6 +90,8 @@ public struct InventoryRowView: View {
                     Text(item.version)
                         .font(DesignSystem.Typography.version)
                         .foregroundStyle(DesignSystem.Colors.textSecondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
 
                     if let path = item.path {
                         Text("·")
@@ -112,8 +104,6 @@ public struct InventoryRowView: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
-
-                    // 类型标签统一为副行 10pt tertiary 小字或省略：此处省略，类型由图标与来源隐式表达，避免冗余
                 }
             }
 
@@ -126,28 +116,31 @@ public struct InventoryRowView: View {
                 Text("详情")
                     .font(DesignSystem.Typography.meta)
                     .foregroundStyle(DesignSystem.Colors.textSecondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
-            .padding(.horizontal, 4)
+            .accessibilityLabel("查看 \(item.name) 详情")
             .opacity((isHovered || isSelected) ? 1.0 : 0.0)
-            .animation(.easeInOut(duration: 0.15), value: isHovered || isSelected)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: isHovered || isSelected)
         }
-        .padding(.horizontal, DesignSystem.RowMetrics.leadingPadding)
+        .padding(.horizontal, DesignSystem.RowMetrics.horizontalPadding)
         .frame(height: DesignSystem.RowMetrics.rowHeight)
         .background(
             RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
                 .fill(
                     isSelected
-                        ? Color(nsColor: .quaternaryLabelColor)
+                        ? DesignSystem.Colors.rowSelectedBackground
                         : (isHovered ? DesignSystem.Colors.rowHoverBackground : Color.clear)
                 )
         )
         .overlay(alignment: .leading) {
             if isSelected {
                 RoundedRectangle(cornerRadius: 1.5)
-                    .fill(EcosystemTheme.heroGradient)
+                    .fill(DesignSystem.Colors.accent)
                     .frame(width: 3)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, 10)
             }
         }
         .contentShape(Rectangle())

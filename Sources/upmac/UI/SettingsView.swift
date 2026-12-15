@@ -18,7 +18,7 @@ public struct SettingsView: View {
         Form {
             // MARK: - 1. 外观模式
             Section {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: DesignSystem.Spacing.s) {
                     Picker("外观模式", selection: $appearanceManager.appearance) {
                         ForEach(AppAppearance.allCases) { mode in
                             Text(mode.displayName).tag(mode)
@@ -26,14 +26,14 @@ public struct SettingsView: View {
                     }
                     .pickerStyle(.segmented)
 
-                    Text("外观设置将立即应用于 Macsoft X 的主窗、气泡、详情及设置窗口。")
+                    Text("外观设置将立即应用于 Macsoft X 的主窗、气泡、详情及设置窗口")
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textSecondary)
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, DesignSystem.Spacing.xs)
             } header: {
                 Text("外观")
-                    .font(DesignSystem.Typography.meta.weight(.semibold))
+                    .font(DesignSystem.Typography.sectionHeader)
             }
 
             // MARK: - 2. 开机自启
@@ -47,7 +47,7 @@ public struct SettingsView: View {
 
                     HStack(spacing: 4) {
                         Image(systemName: launchHelper.statusIcon)
-                            .font(.system(size: 11))
+                            .font(DesignSystem.Typography.meta)
                             .foregroundStyle(launchHelper.statusColor)
 
                         Text(launchHelper.statusText)
@@ -58,7 +58,7 @@ public struct SettingsView: View {
                     if let error = launchHelper.errorMessage {
                         HStack(spacing: 4) {
                             Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.system(size: 11))
+                                .font(DesignSystem.Typography.meta)
                                 .foregroundStyle(DesignSystem.Colors.warning)
 
                             Text(error)
@@ -68,16 +68,16 @@ public struct SettingsView: View {
                         .padding(.top, 2)
                     }
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, DesignSystem.Spacing.xs)
             } header: {
                 Text("启动项")
-                    .font(DesignSystem.Typography.meta.weight(.semibold))
+                    .font(DesignSystem.Typography.sectionHeader)
             }
 
             // MARK: - 3. 额外扫描目录
             Section {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("除系统目录 (/Applications) 与用户目录 (~/Applications) 外，Macsoft X 还将扫描以下目录中的应用：")
+                VStack(alignment: .leading, spacing: DesignSystem.Spacing.s) {
+                    Text("除系统目录 (/Applications) 与用户目录 (~/Applications) 外，还会扫描以下目录中的应用：")
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textSecondary)
 
@@ -90,15 +90,24 @@ public struct SettingsView: View {
                             Spacer()
                         }
                         .padding(.vertical, 10)
-                        .background(DesignSystem.Colors.subtleFill, in: RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile))
+                        .background(
+                            RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
+                                .fill(DesignSystem.Colors.cardBackground)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
+                                .strokeBorder(DesignSystem.Colors.hairline, lineWidth: 0.5)
+                        )
                     } else {
-                        VStack(spacing: 4) {
+                        VStack(spacing: DesignSystem.Spacing.xs) {
                             ForEach(extraDirsHelper.extraScanDirs, id: \.self) { dir in
-                                HStack {
+                                HStack(spacing: DesignSystem.Spacing.s) {
                                     Image(systemName: "folder")
+                                        .font(DesignSystem.Typography.meta)
                                         .foregroundStyle(DesignSystem.Colors.textSecondary)
                                     Text(dir)
-                                        .font(DesignSystem.Typography.meta)
+                                        .font(DesignSystem.Typography.version)
+                                        .foregroundStyle(DesignSystem.Colors.textPrimary)
                                         .lineLimit(1)
                                         .truncationMode(.middle)
                                     Spacer()
@@ -106,19 +115,33 @@ public struct SettingsView: View {
                                         extraDirsHelper.removeDir(dir)
                                     } label: {
                                         Image(systemName: "trash")
+                                            .font(DesignSystem.Typography.meta)
                                             .foregroundStyle(DesignSystem.Colors.error)
+                                            .frame(width: 24, height: 24)
+                                            .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.plain)
                                     .help("移除此目录")
+                                    .accessibilityLabel("移除目录 \(dir)")
                                 }
                                 .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(DesignSystem.Colors.subtleFill, in: RoundedRectangle(cornerRadius: 6))
+                                .padding(.vertical, 5)
+                                .background(
+                                    RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
+                                        .fill(DesignSystem.Colors.cardBackground)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
+                                        .strokeBorder(DesignSystem.Colors.hairline, lineWidth: 0.5)
+                                )
                             }
                         }
                     }
 
                     HStack {
+                        Text("修改扫描目录后将在下次扫描生效")
+                            .font(DesignSystem.Typography.meta)
+                            .foregroundStyle(DesignSystem.Colors.textTertiary)
                         Spacer()
                         Button {
                             selectFolder()
@@ -128,43 +151,49 @@ public struct SettingsView: View {
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                     }
-
-                    Text("提示：修改扫描目录后将在下次扫描生效。")
-                        .font(DesignSystem.Typography.badge)
-                        .foregroundStyle(DesignSystem.Colors.textTertiary)
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, DesignSystem.Spacing.xs)
             } header: {
                 Text("扫描范围")
-                    .font(DesignSystem.Typography.meta.weight(.semibold))
+                    .font(DesignSystem.Typography.sectionHeader)
             }
 
             // MARK: - 4. 包管理与环境增强（mas 提示）
             if ToolPaths.mas() == nil {
                 Section {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: DesignSystem.Spacing.s) {
+                        HStack(spacing: DesignSystem.Spacing.s) {
                             Image(systemName: "app.badge.checkmark")
-                                .foregroundStyle(Color.blue)
+                                .foregroundStyle(DesignSystem.Colors.accent)
                                 .font(.system(size: 16))
 
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Mac App Store (mas) 命令行工具未安装")
+                                Text("Mac App Store (mas) 命令行未安装")
                                     .font(DesignSystem.Typography.bodyMedium)
                                     .foregroundStyle(DesignSystem.Colors.textPrimary)
 
-                                Text("检测到系统中安装了 App Store 应用。安装 mas 后可自动管理其版本识别与更新。")
+                                Text("安装 mas 后可自动识别并管理 App Store 应用的更新")
                                     .font(DesignSystem.Typography.meta)
                                     .foregroundStyle(DesignSystem.Colors.textSecondary)
                             }
                         }
 
-                        HStack {
+                        HStack(spacing: DesignSystem.Spacing.s) {
                             Text("brew install mas")
-                                .font(.system(size: 12, design: .monospaced))
+                                .font(DesignSystem.Typography.version)
+                                .foregroundStyle(DesignSystem.Colors.textPrimary)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
-                                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 4))
+                                .background(
+                                    RoundedRectangle(cornerRadius: DesignSystem.RowMetrics.badgeCornerRadius)
+                                        .fill(DesignSystem.Colors.cardBackground)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: DesignSystem.RowMetrics.badgeCornerRadius)
+                                        .strokeBorder(DesignSystem.Colors.hairline, lineWidth: 0.5)
+                                )
 
                             Spacer()
 
@@ -183,8 +212,8 @@ public struct SettingsView: View {
                                 masInstaller.promptInstall()
                             } label: {
                                 if masInstaller.isInstalling {
-                                    HStack(spacing: 3) {
-                                        ProgressView().controlSize(.small)
+                                    HStack(spacing: 4) {
+                                        ProgressView().controlSize(.mini)
                                         Text("安装中…")
                                     }
                                 } else {
@@ -192,28 +221,32 @@ public struct SettingsView: View {
                                 }
                             }
                             .buttonStyle(.borderedProminent)
-                            .tint(Color.blue)
+                            .tint(DesignSystem.Colors.accent)
                             .controlSize(.small)
                             .disabled(masInstaller.isInstalling)
                         }
                     }
-                    .padding(.vertical, 4)
+                    .padding(.vertical, DesignSystem.Spacing.xs)
                 } header: {
                     Text("包管理器增强")
-                        .font(DesignSystem.Typography.meta.weight(.semibold))
+                        .font(DesignSystem.Typography.sectionHeader)
                 }
             }
 
             // MARK: - 5. 通知
             Section {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: DesignSystem.Spacing.s) {
                     HStack(spacing: 6) {
-                        Text("权限状态：")
+                        Text("权限状态")
                             .font(DesignSystem.Typography.meta)
                             .foregroundStyle(DesignSystem.Colors.textSecondary)
-                        Text(notificationStatusText)
-                            .font(DesignSystem.Typography.meta.weight(.medium))
-                            .foregroundStyle(notificationStatusColor)
+                        HStack(spacing: 4) {
+                            Image(systemName: notificationStatusIcon)
+                                .font(DesignSystem.Typography.meta)
+                            Text(notificationStatusText)
+                                .font(DesignSystem.Typography.meta.weight(.medium))
+                        }
+                        .foregroundStyle(notificationStatusColor)
                         Spacer()
                         if appState.notificationAuthStatus == .denied {
                             Button("前往系统设置") {
@@ -228,19 +261,23 @@ public struct SettingsView: View {
                         set: { appState.updateNotificationsEnabled($0) }
                     ))
                     .toggleStyle(.switch)
-                    Text("开启后，当扫描发现可更新软件且内容变化时将发送系统通知")
-                        .font(DesignSystem.Typography.badge)
+                    Text("开启后，当扫描发现新的待更新软件时发送系统通知")
+                        .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textTertiary)
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, DesignSystem.Spacing.xs)
             } header: {
                 Text("通知")
-                    .font(DesignSystem.Typography.meta.weight(.semibold))
+                    .font(DesignSystem.Typography.sectionHeader)
             }
 
             // MARK: - 6. 自动扫描
             Section {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: DesignSystem.Spacing.s) {
+                    Text("自动扫描频率")
+                        .font(DesignSystem.Typography.body)
+                        .foregroundStyle(DesignSystem.Colors.textPrimary)
+
                     Picker("自动扫描间隔", selection: Binding(
                         get: { appState.scanIntervalMinutes },
                         set: { appState.updateScanInterval(minutes: $0) }
@@ -252,33 +289,32 @@ public struct SettingsView: View {
                         Text("每天").tag(1440)
                     }
                     .pickerStyle(.segmented)
-                    // 窄窗下分段放不下 5 项，回退为 menu
                     .labelsHidden()
 
-                    Text("选择自动扫描频率，修改后立即生效，0 为关闭")
-                        .font(DesignSystem.Typography.badge)
+                    Text("修改后立即生效，选择「关闭」则仅在点击立即扫描时检查")
+                        .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textTertiary)
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, DesignSystem.Spacing.xs)
             } header: {
                 Text("扫描")
-                    .font(DesignSystem.Typography.meta.weight(.semibold))
+                    .font(DesignSystem.Typography.sectionHeader)
             }
 
-            // MARK: - 7. 关于（居中布局）
+            // MARK: - 7. 关于（克制居中布局，去除营销腔）
             Section {
-                VStack(alignment: .center, spacing: 8) {
-                    BrandMarkView(size: 64)
-                        .shadow(color: Color.black.opacity(0.18), radius: 3, y: 1.5)
+                VStack(alignment: .center, spacing: DesignSystem.Spacing.s) {
+                    BrandMarkView(size: 56)
+                        .shadow(color: Color.black.opacity(0.16), radius: 3, y: 1.5)
 
                     HStack(spacing: 0) {
                         Text("Macsoft")
                             .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(DesignSystem.Colors.textPrimary)
-                            .tracking(-0.5)
+                            .tracking(-0.4)
 
                         Text("X")
-                            .font(.system(size: 18, weight: .heavy))
+                            .font(.system(size: 17, weight: .heavy))
                             .foregroundStyle(
                                 LinearGradient(
                                     colors: [
@@ -289,30 +325,26 @@ public struct SettingsView: View {
                                     endPoint: .bottomTrailing
                                 )
                             )
-                            .tracking(-0.5)
+                            .tracking(-0.4)
                     }
 
                     Text("版本 \(AppVersion.short)")
-                        .font(.system(size: 11))
+                        .font(DesignSystem.Typography.version)
                         .foregroundStyle(DesignSystem.Colors.textSecondary)
 
                     Text("最好用的 Mac 软件管理工具")
-                        .font(.system(size: 13))
-                        .foregroundStyle(DesignSystem.Colors.textPrimary)
-
-                    Text("现代化 macOS 软件全景管理平台")
-                        .font(.system(size: 11))
+                        .font(DesignSystem.Typography.body)
                         .foregroundStyle(DesignSystem.Colors.textSecondary)
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 20)
+                .padding(.vertical, DesignSystem.Spacing.l)
             } header: {
                 Text("关于")
-                    .font(DesignSystem.Typography.meta.weight(.semibold))
+                    .font(DesignSystem.Typography.sectionHeader)
             }
         }
         .formStyle(.grouped)
-        .frame(minWidth: 400, idealWidth: 420, maxWidth: 480, minHeight: 520, idealHeight: 560)
+        .frame(minWidth: 440, idealWidth: 460, maxWidth: 520, minHeight: 520, idealHeight: 560)
         .alert("安装 mas 命令行工具", isPresented: $masInstaller.showConfirmDialog) {
             Button("开始安装") {
                 Task {
@@ -356,6 +388,14 @@ public struct SettingsView: View {
         case .authorized: return DesignSystem.Colors.success
         case .denied: return DesignSystem.Colors.error
         default: return DesignSystem.Colors.textSecondary
+        }
+    }
+
+    private var notificationStatusIcon: String {
+        switch appState.notificationAuthStatus {
+        case .authorized: return "checkmark.circle.fill"
+        case .denied: return "xmark.circle.fill"
+        default: return "bell"
         }
     }
 
@@ -428,7 +468,7 @@ private final class LaunchAtLoginHelper: ObservableObject {
             }
             refresh()
         } catch {
-            errorMessage = "操作失败: \(error.localizedDescription)"
+            errorMessage = "操作失败：\(error.localizedDescription)"
             refresh()
         }
     }

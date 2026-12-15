@@ -45,9 +45,22 @@ public struct AppIconView: View {
 
     private var cornerRadius: CGFloat {
         if size > 48 {
-            return 16.0
+            return 14.0
+        }
+        if size <= 24 {
+            return 5.0
         }
         return EcosystemTheme.iconTileCornerRadius
+    }
+
+    private var monogramFontSize: CGFloat {
+        if size > 48 {
+            return 24
+        }
+        if size >= 28 {
+            return 13
+        }
+        return max(8, round(size * 0.44))
     }
 
     public var body: some View {
@@ -58,15 +71,22 @@ public struct AppIconView: View {
                 .frame(width: size, height: size)
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
         } else {
-            // 图标砖升级为生态渐变底（每源一对渐变色，渐变→白色 SF Symbol/monogram）
+            // 图标砖采用生态渐变底 + 细微内高光边框（深浅模式下保持立体通透）
             let gradient = EcosystemTheme.gradient(for: sourceId)
             ZStack {
                 RoundedRectangle(cornerRadius: cornerRadius)
                     .fill(gradient)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: cornerRadius)
+                            .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.5)
+                    )
 
                 Text(EcosystemTheme.monogram(for: name))
-                    .font(.system(size: size > 48 ? 26 : 13, weight: .bold, design: .monospaced))
+                    .font(.system(size: monogramFontSize, weight: .bold, design: .monospaced))
                     .foregroundStyle(.white)
+                    .shadow(color: Color.black.opacity(0.14), radius: 1, y: 0.5)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
             .frame(width: size, height: size)
         }

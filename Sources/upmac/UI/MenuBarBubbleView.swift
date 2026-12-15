@@ -8,112 +8,152 @@ public struct MenuBarBubbleView: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @State private var isRefreshHovered: Bool = false
+
     public init(appState: AppState) {
         self.appState = appState
     }
 
+    private var headerTitle: String {
+        if appState.isLoading && appState.items.isEmpty {
+            return "正在扫描…"
+        }
+        if appState.items.isEmpty && !appState.lastErrors.isEmpty {
+            return "本次扫描未完成"
+        }
+        if appState.remainingCount == 0 {
+            return "已是最新"
+        }
+        return "\(appState.remainingCount) 项待更新"
+    }
+
     public var body: some View {
-        VStack(spacing: 10) {
-            // MARK: - 顶部紧凑状态行：左「N 项待更新」大字 17pt 右「上次扫描 HH:MM」小字 11pt
-            HStack(alignment: .firstTextBaseline) {
-                if appState.remainingCount == 0 {
-                    Text("所有软件均是最新版本")
-                        .font(.system(size: 17, weight: .bold, design: .rounded))
-                        .foregroundStyle(DesignSystem.Colors.textPrimary)
-                } else {
-                    Text("\(appState.remainingCount) 项待更新")
-                        .font(.system(size: 17, weight: .bold, design: .rounded))
-                        .foregroundStyle(DesignSystem.Colors.textPrimary)
-                }
-                Spacer()
-                if let lastScan = appState.lastScanDate {
-                    Text("上次扫描 \(lastScan.formatted(date: .omitted, time: .shortened))")
-                        .font(.system(size: 11))
-                        .foregroundStyle(DesignSystem.Colors.textSecondary)
-                } else if appState.isLoading {
+        VStack(spacing: DesignSystem.Spacing.m) {
+            // MARK: - 顶部紧凑状态行：左状态标题（诚实区分无更新/扫描失败）右时间 + 刷新钮
+            HStack(alignment: .center, spacing: DesignSystem.Spacing.s) {
+                Text(headerTitle)
+                    .font(DesignSystem.Typography.headline)
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                    .foregroundStyle(DesignSystem.Colors.textPrimary)
+
+                Spacer(minLength: 4)
+
+                if appState.isLoading {
                     Text("扫描中…")
-                        .font(.system(size: 11))
+                        .font(DesignSystem.Typography.meta)
+                        .foregroundStyle(DesignSystem.Colors.textSecondary)
+                } else if let lastScan = appState.lastScanDate {
+                    Text("上次扫描 \(lastScan.formatted(date: .omitted, time: .shortened))")
+                        .font(DesignSystem.Typography.meta)
+                        .monospacedDigit()
                         .foregroundStyle(DesignSystem.Colors.textSecondary)
                 }
+
                 Button {
                     Task { await appState.reloadAll() }
                 } label: {
                     Image(systemName: "arrow.clockwise")
+                        .font(DesignSystem.Typography.meta.weight(.medium))
+                        .foregroundStyle(DesignSystem.Colors.textSecondary)
                         .symbolEffect(.rotate, options: .repeating, isActive: appState.isLoading && !reduceMotion)
+                        .frame(width: 24, height: 24)
+                        .background(
+                            RoundedRectangle(cornerRadius: DesignSystem.RowMetrics.badgeCornerRadius)
+                                .fill(isRefreshHovered ? DesignSystem.Colors.rowHoverBackground : Color.clear)
+                        )
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
+                .onHover { isRefreshHovered = $0 }
                 .disabled(appState.isLoading || appState.isUpdatingAll)
                 .help("立即扫描")
+                .accessibilityLabel("立即扫描")
             }
-            .padding(.horizontal, 2)
 
-            Divider()
+            DSHairline()
 
-            // MARK: - 列表区：每项 32pt，图标 18 圆形底 + 名称 12 medium + 版本 10 mono
+            // MARK: - 列表区 / 空态 / 失败态
             if appState.items.isEmpty {
-                // 状态诚实性：全源失败 ≠ 全部最新。errors 非空时不得显示绿色勾。
+                // 状态诚实性：全源失败 ≠ 全部最新。errors 非空时绝不显示绿色勾。
                 if !appState.lastErrors.isEmpty {
-                    VStack(spacing: 6) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.title3)
-                            .foregroundStyle(DesignSystem.Colors.warning)
-                        Text("本次扫描未完成")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(DesignSystem.Colors.textSecondary)
+                    VStack(spacing: DesignSystem.Spacing.s) {
+                        ZStack {
+                            Circle()
+                                .fill(DesignSystem.Colors.warning.opacity(0.15))
+                                .frame(width: 36, height: 36)
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(DesignSystem.Colors.warning)
+                        }
                         Text("\(appState.lastErrors.count) 个来源获取失败，请检查网络或对应工具")
-                            .font(.system(size: 11))
-                            .foregroundStyle(DesignSystem.Colors.textTertiary)
+                            .font(DesignSystem.Typography.meta)
+                            .foregroundStyle(DesignSystem.Colors.textSecondary)
                             .multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
+                    .padding(.vertical, DesignSystem.Spacing.m)
                 } else {
-                    VStack(spacing: 6) {
-                        Image(systemName: "checkmark.seal.fill")
-                            .font(.title3)
-                            .foregroundStyle(DesignSystem.Colors.success)
-                        Text("所有软件均是最新版本")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(DesignSystem.Colors.textSecondary)
-                        if let lastScan = appState.lastScanDate {
-                            Text("上次扫描 \(lastScan.formatted(date: .omitted, time: .shortened))")
-                                .font(.system(size: 11))
-                                .foregroundStyle(DesignSystem.Colors.textTertiary)
+                    // docs/09 §5：绿勾与顶栏「已是最新 / 上次扫描」不重复堆叠文字
+                    VStack(spacing: DesignSystem.Spacing.s) {
+                        ZStack {
+                            Circle()
+                                .fill(DesignSystem.Colors.success.opacity(0.14))
+                                .frame(width: 36, height: 36)
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(DesignSystem.Colors.success)
                         }
+                        Text("所有软件均已更新至最新版本")
+                            .font(DesignSystem.Typography.meta)
+                            .foregroundStyle(DesignSystem.Colors.textSecondary)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
+                    .padding(.vertical, DesignSystem.Spacing.m)
                 }
             } else {
-                VStack(spacing: 2) {
+                VStack(spacing: DesignSystem.Spacing.rowSpacing) {
                     ForEach(appState.items.prefix(5)) { item in
                         MiniRowItem(item: item, appState: appState)
                     }
                     if appState.items.count > 5 {
-                        Text("还有 \(appState.items.count - 5) 项可在主窗中查看")
-                            .font(.system(size: 11))
-                            .foregroundStyle(DesignSystem.Colors.textTertiary)
-                            .padding(.top, 2)
+                        Button {
+                            WindowManager.openOrFocusMainWindow(openWindow: openWindow)
+                        } label: {
+                            Text("还有 \(appState.items.count - 5) 项，点击打开主窗查看")
+                                .font(DesignSystem.Typography.meta)
+                                .foregroundStyle(DesignSystem.Colors.textTertiary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, DesignSystem.Spacing.xs)
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
             }
 
-            Divider()
+            DSHairline()
 
-            // MARK: - 底部：主按钮全宽 28pt + 次排两个文字按钮居中
-            VStack(spacing: 8) {
+            // MARK: - 底部：主按钮全宽 + 次排三个均匀文字钮（带 hover 底块与充足热区）
+            VStack(spacing: DesignSystem.Spacing.s) {
                 Button {
                     Task { await appState.updateAll() }
                 } label: {
                     if appState.isUpdatingAll {
-                        HStack(spacing: 4) {
-                            ProgressView().controlSize(.small)
-                            Text("更新中…")
+                        HStack(spacing: 5) {
+                            ProgressView().controlSize(.mini)
+                            if let prog = appState.updateAllProgress, prog.total > 0 {
+                                Text("更新中 \(prog.current)/\(prog.total)…")
+                                    .monospacedDigit()
+                            } else {
+                                Text("更新中…")
+                            }
                         }
+                        .font(DesignSystem.Typography.bodyMedium)
                         .frame(maxWidth: .infinity)
                         .frame(height: 28)
                     } else {
                         Text("全部更新")
+                            .font(DesignSystem.Typography.bodyMedium)
                             .frame(maxWidth: .infinity)
                             .frame(height: 28)
                     }
@@ -122,34 +162,21 @@ public struct MenuBarBubbleView: View {
                 .tint(DesignSystem.Colors.accent)
                 .disabled(appState.remainingCount == 0 || appState.isUpdatingAll)
 
-                HStack(spacing: 16) {
-                    Spacer()
-                    Button("打开主窗") {
+                HStack(spacing: DesignSystem.Spacing.xs) {
+                    BubbleFooterButton("打开主窗") {
                         WindowManager.openOrFocusMainWindow(openWindow: openWindow)
                     }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 11))
-                    .foregroundStyle(DesignSystem.Colors.textSecondary)
-                    Spacer()
-                    Button("设置") {
+                    BubbleFooterButton("设置") {
                         WindowManager.openOrFocusSettingsWindow(openWindow: openWindow)
                     }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 11))
-                    .foregroundStyle(DesignSystem.Colors.textSecondary)
-                    Spacer()
-                    Button("退出") {
+                    BubbleFooterButton("退出") {
                         requestQuit(appState: appState)
                     }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 11))
-                    .foregroundStyle(DesignSystem.Colors.textSecondary)
-                    Spacer()
                 }
             }
         }
-        .padding(14)
-        .frame(width: 340)
+        .padding(DesignSystem.Spacing.l)
+        .frame(width: 348)
         .alert("有更新正在进行", isPresented: $appState.pendingQuitConfirmation) {
             Button("仍然退出", role: .destructive) {
                 ShellRunner.terminateAllActive()
@@ -162,11 +189,41 @@ public struct MenuBarBubbleView: View {
     }
 }
 
-/// 菜单栏迷你卡片：图标 18 圆形底 + 名称 12 medium + 版本 10 mono，行高 32pt
+/// 气泡底部轻量文字钮（带 hover 反馈与 ≥26pt 热区，去灰底凸起）
+private struct BubbleFooterButton: View {
+    let title: String
+    let action: () -> Void
+    @State private var isHovered: Bool = false
+
+    init(_ title: String, action: @escaping () -> Void) {
+        self.title = title
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(DesignSystem.Typography.meta)
+                .foregroundStyle(isHovered ? DesignSystem.Colors.textPrimary : DesignSystem.Colors.textSecondary)
+                .frame(maxWidth: .infinity)
+                .frame(height: 26)
+                .background(
+                    RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
+                        .fill(isHovered ? DesignSystem.Colors.rowHoverBackground : Color.clear)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+    }
+}
+
+/// 菜单栏迷你行：20pt 图标 + 名称（优先截断）+ 等宽不折行版本胶囊 + 尾缀动作，悬停显浅底
 private struct MiniRowItem: View {
     let item: UpdateItem
     @ObservedObject var appState: AppState
 
+    @State private var isHovered: Bool = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var status: AppState.ItemUpdateStatus {
@@ -179,26 +236,25 @@ private struct MiniRowItem: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: DesignSystem.Spacing.s) {
             AppIconView(
                 name: item.name,
                 kind: item.kind,
                 sourceId: item.providerId,
                 path: matchedPath,
-                size: 18
+                size: 20
             )
-            .clipShape(Circle())
 
             Text(item.name)
-                .font(.system(size: 12, weight: .medium))
+                .font(DesignSystem.Typography.bodyMedium)
+                .foregroundStyle(DesignSystem.Colors.textPrimary)
                 .lineLimit(1)
-                .frame(maxWidth: 110, alignment: .leading)
+                .truncationMode(.tail)
+                .layoutPriority(0)
 
             Spacer(minLength: 4)
 
-            // 版本变迁常显 10 mono
-            // 必须 fixedSize：否则横向空间紧张时版本号会被压缩折成两行（如 0.12.18 显示为 "0.12.1"+"8"）。
-            // 名字已 lineLimit(1) 且限宽 110pt，空间不足时应由名字截断，而不是把版本号折断。
+            // 版本变迁等宽禁折行：横向紧张时始终截断名称而非版本号
             HStack(spacing: 2) {
                 Text(item.currentVersion)
                     .font(.system(size: 10, design: .monospaced))
@@ -206,8 +262,9 @@ private struct MiniRowItem: View {
                     .lineLimit(1)
                 if let latest = item.latestVersion {
                     Text("→")
-                        .font(.system(size: 8))
+                        .font(.system(size: 9))
                         .foregroundStyle(DesignSystem.Colors.textTertiary)
+                        .lineLimit(1)
                     Text(latest)
                         .font(.system(size: 10, weight: .medium, design: .monospaced))
                         .foregroundStyle(DesignSystem.Colors.textPrimary)
@@ -215,33 +272,35 @@ private struct MiniRowItem: View {
                 }
             }
             .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, 5)
+            .layoutPriority(1)
+            .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .background(DesignSystem.Colors.cardBackground, in: Capsule())
+            .background(DesignSystem.Colors.subtleFill, in: RoundedRectangle(cornerRadius: DesignSystem.RowMetrics.badgeCornerRadius))
 
             miniActionArea
+                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(1)
         }
-        .padding(.horizontal, 8)
-        .frame(height: 32)
-        .background(DesignSystem.Colors.subtleFill.opacity(0.5), in: RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile))
+        .padding(.horizontal, DesignSystem.Spacing.s)
+        .frame(height: 36)
+        .background(
+            RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
+                .fill(isHovered ? DesignSystem.Colors.rowHoverBackground : Color.clear)
+        )
+        .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
     }
 
     @ViewBuilder
     private var miniActionArea: some View {
         if item.isSystemComponent {
-            Text("系统组件")
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(Color(red: 0.35, green: 0.55, blue: 0.75))
+            DSBadge("系统组件", color: DesignSystem.Colors.systemBadge)
                 .help("macOS 自带组件，随系统更新")
         } else if item.requiresLogin {
-            Text("需登录")
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(DesignSystem.Colors.textSecondary)
+            DSBadge(neutral: "需登录")
                 .help("需要登录账户后方可更新")
         } else if item.needsSudo {
-            Text("需管理员")
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(DesignSystem.Colors.warning)
+            DSBadge("需管理员", color: DesignSystem.Colors.warning)
                 .help("需要管理员提权，请在终端中使用 sudo 命令执行更新")
         } else {
             switch status {
@@ -287,34 +346,35 @@ private struct MiniRowItem: View {
             case .success(let newVersion):
                 HStack(spacing: 3) {
                     Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 11))
+                        .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.success)
                     if let ver = newVersion ?? item.latestVersion {
                         Text(ver)
                             .font(.system(size: 10, weight: .medium, design: .monospaced))
                             .foregroundStyle(DesignSystem.Colors.success)
+                            .lineLimit(1)
                     }
                 }
 
             case .handoff(let message):
                 HStack(spacing: 3) {
                     Image(systemName: "arrow.up.forward.circle")
-                        .font(.system(size: 11))
+                        .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textSecondary)
                     Text(message)
-                        .font(.system(size: 11))
+                        .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textSecondary)
                         .lineLimit(1)
-                        .frame(maxWidth: 70, alignment: .trailing)
+                        .frame(maxWidth: 72, alignment: .trailing)
                 }
 
             case .failure(let message):
                 HStack(spacing: 4) {
                     Text(message)
-                        .font(.system(size: 10))
+                        .font(DesignSystem.RowMetrics.badgeFont)
                         .foregroundStyle(DesignSystem.Colors.error)
                         .lineLimit(1)
-                        .frame(maxWidth: 70, alignment: .trailing)
+                        .frame(maxWidth: 64, alignment: .trailing)
                     Button("重试") {
                         Task { await appState.update(item) }
                     }

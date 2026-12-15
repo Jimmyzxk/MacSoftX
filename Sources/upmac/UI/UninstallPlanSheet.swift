@@ -35,13 +35,16 @@ public struct UninstallPlanSheet: View {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 16))
                         .foregroundStyle(DesignSystem.Colors.textTertiary)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(isExecuting)
+                .accessibilityLabel("关闭")
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 14)
-            .overlay(Divider(), alignment: .bottom)
+            .overlay(alignment: .bottom) { DSHairline() }
 
             // 主体区域
             if isGenerating {
@@ -108,22 +111,33 @@ public struct UninstallPlanSheet: View {
                         Text(item.name)
                             .font(DesignSystem.Typography.headline)
                             .foregroundStyle(DesignSystem.Colors.textPrimary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
 
                         Text(item.version)
-                            .font(DesignSystem.Typography.badge)
+                            .font(DesignSystem.Typography.version)
                             .foregroundStyle(DesignSystem.Colors.textSecondary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1)
-                            .background(DesignSystem.Colors.subtleFill, in: Capsule())
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.horizontal, DesignSystem.RowMetrics.badgeHorizontalPadding)
+                            .padding(.vertical, DesignSystem.RowMetrics.badgeVerticalPadding)
+                            .background(DesignSystem.Colors.subtleFill, in: RoundedRectangle(cornerRadius: DesignSystem.RowMetrics.badgeCornerRadius))
                     }
 
-                    HStack(spacing: 6) {
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(EcosystemTheme.color(for: item.sourceId))
+                            .frame(width: DesignSystem.Spacing.dotSize, height: DesignSystem.Spacing.dotSize)
+
                         Text(item.sourceDisplayName)
                             .font(DesignSystem.Typography.meta)
-                            .foregroundStyle(DesignSystem.Colors.textTertiary)
+                            .foregroundStyle(DesignSystem.Colors.textSecondary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
 
                         if let path = item.path {
                             Text("·")
+                                .font(DesignSystem.Typography.meta)
                                 .foregroundStyle(DesignSystem.Colors.textTertiary)
                             Text(path)
                                 .font(DesignSystem.Typography.meta)
@@ -134,33 +148,33 @@ public struct UninstallPlanSheet: View {
                     }
                 }
 
-                Spacer()
+                Spacer(minLength: 4)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
-            .background(Color(nsColor: .controlBackgroundColor).opacity(0.5))
-            .overlay(Divider(), alignment: .bottom)
+            .background(DesignSystem.Colors.barBackground)
+            .overlay(alignment: .bottom) { DSHairline() }
 
-            // 卸载方式提示条
-            HStack(spacing: 8) {
+            // 卸载方式提示条（去工程黑话「受管」，直接用包管理器名称表达）
+            HStack(spacing: DesignSystem.Spacing.s) {
                 switch plan.method {
                 case .packageManager(_, _, let provider):
                     Image(systemName: "terminal.fill")
-                        .foregroundStyle(Color.blue)
-                        .font(.system(size: 13))
-                    Text("受管卸载：将执行 \(plan.method.displayCommand)")
-                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(DesignSystem.Colors.accent)
+                        .font(DesignSystem.Typography.meta)
+                    Text("将执行 \(plan.method.displayCommand)")
+                        .font(DesignSystem.Typography.version)
                         .foregroundStyle(DesignSystem.Colors.textPrimary)
-                    Spacer()
-                    Text(provider)
-                        .font(DesignSystem.Typography.badge)
-                        .foregroundStyle(Color.blue)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 4)
+                    DSBadge(provider, color: DesignSystem.Colors.accent)
 
                 case .fileTrash:
                     Image(systemName: "trash.fill")
-                        .foregroundStyle(Color.orange)
-                        .font(.system(size: 13))
-                    Text("文件清理：选定文件将安全移入废纸篓（非 rm 删除，可放回原处）")
+                        .foregroundStyle(DesignSystem.Colors.warning)
+                        .font(DesignSystem.Typography.meta)
+                    Text("文件清理：选定文件将安全移入废纸篓（非硬删除，可随时放回）")
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textSecondary)
                     Spacer()
@@ -168,32 +182,16 @@ public struct UninstallPlanSheet: View {
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 8)
-            .background(DesignSystem.Colors.subtleFill.opacity(0.3))
-            .overlay(Divider(), alignment: .bottom)
+            .background(DesignSystem.Colors.cardBackground)
+            .overlay(alignment: .bottom) { DSHairline() }
 
             // 散落文件列表 / 无散落文件提示
             if !plan.hasScatteredFiles {
-                VStack(spacing: 12) {
-                    Spacer()
-                    Image(systemName: "checkmark.circle")
-                        .font(.system(size: 32))
-                        .foregroundStyle(DesignSystem.Colors.success)
-
-                    Text("未发现散落文件，仅移除应用本体")
-                        .font(DesignSystem.Typography.bodyMedium)
-                        .foregroundStyle(DesignSystem.Colors.textPrimary)
-
-                    if let path = plan.appPath {
-                        Text(path)
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(DesignSystem.Colors.textTertiary)
-                            .padding(.horizontal, 20)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.center)
-                    }
-                    Spacer()
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                DSEmptyStateView(
+                    style: .success(systemImage: "checkmark"),
+                    title: "未发现散落文件，仅移除应用本体",
+                    subtitle: plan.appPath
+                )
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
@@ -203,14 +201,15 @@ public struct UninstallPlanSheet: View {
                                 VStack(alignment: .leading, spacing: 4) {
                                     HStack {
                                         Text(category.rawValue)
-                                            .font(DesignSystem.Typography.badge.weight(.semibold))
+                                            .font(DesignSystem.Typography.meta.weight(.semibold))
                                             .foregroundStyle(DesignSystem.Colors.textSecondary)
 
                                         Spacer()
 
                                         let catSize = catFiles.reduce(0) { $0 + $1.sizeInBytes }
                                         Text(ByteCountFormatter.string(fromByteCount: catSize, countStyle: .file))
-                                            .font(DesignSystem.Typography.meta)
+                                            .font(DesignSystem.Typography.version)
+                                            .monospacedDigit()
                                             .foregroundStyle(DesignSystem.Colors.textTertiary)
                                     }
                                     .padding(.top, 4)
@@ -219,7 +218,7 @@ public struct UninstallPlanSheet: View {
                                         fileRow(file)
                                     }
                                 }
-                                .padding(.horizontal, 16)
+                                .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
                             }
                         }
                     }
@@ -231,7 +230,8 @@ public struct UninstallPlanSheet: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("已选 \(plan.selectedFilesCount) 项 · 共 \(plan.formattedTotalSelectedSize)")
-                        .font(DesignSystem.Typography.bodyMedium.weight(.semibold))
+                        .font(DesignSystem.Typography.bodyBold)
+                        .monospacedDigit()
                         .foregroundStyle(DesignSystem.Colors.textPrimary)
 
                     Text("安全红线：所有文件一律移入废纸篓，绝不执行硬删除")
@@ -253,17 +253,17 @@ public struct UninstallPlanSheet: View {
                         ProgressView()
                             .controlSize(.small)
                     } else {
-                        Text(isManagedItem ? "确认执行卸载" : "移入废纸篓")
+                        Text(isManagedItem ? "确认卸载" : "移入废纸篓")
                     }
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(Color.red)
+                .tint(DesignSystem.Colors.error)
                 .disabled(isExecuting || plan.selectedFilesCount == 0 && !isManagedItem)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
-            .background(Color(nsColor: .controlBackgroundColor).opacity(0.8))
-            .overlay(Divider(), alignment: .top)
+            .background(DesignSystem.Colors.barBackground)
+            .overlay(alignment: .top) { DSHairline() }
         }
     }
 
@@ -290,122 +290,102 @@ public struct UninstallPlanSheet: View {
             .toggleStyle(.checkbox)
             .labelsHidden()
 
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(file.name)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(DesignSystem.Typography.bodyMedium)
                     .foregroundStyle(DesignSystem.Colors.textPrimary)
                     .lineLimit(1)
+                    .truncationMode(.tail)
 
                 Text(file.path)
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(DesignSystem.Typography.version)
                     .foregroundStyle(DesignSystem.Colors.textTertiary)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
 
-            Spacer()
+            Spacer(minLength: 8)
 
             Text(file.formattedSize)
-                .font(.system(size: 11, design: .monospaced))
+                .font(DesignSystem.Typography.version)
+                .monospacedDigit()
                 .foregroundStyle(DesignSystem.Colors.textSecondary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
+        .padding(.horizontal, DesignSystem.Spacing.s)
+        .padding(.vertical, 5)
         .background(
-            RoundedRectangle(cornerRadius: 6)
-                .fill(file.isSelected ? Color.blue.opacity(0.05) : Color.clear)
+            RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
+                .fill(file.isSelected ? DesignSystem.Colors.accent.opacity(0.06) : Color.clear)
         )
     }
 
     // MARK: - 苹果系统应用保护视图
     @ViewBuilder
     private func appleProtectedView(_ plan: UninstallPlan) -> some View {
-        VStack(spacing: 16) {
-            Spacer()
-            Image(systemName: "lock.shield.fill")
-                .font(.system(size: 48))
-                .foregroundStyle(Color.red)
-
-            Text("受系统保护的核心应用")
-                .font(DesignSystem.Typography.headline)
-                .foregroundStyle(DesignSystem.Colors.textPrimary)
-
-            Text(plan.warningMessage ?? "Apple 系统应用禁止卸载。")
-                .font(DesignSystem.Typography.meta)
-                .foregroundStyle(DesignSystem.Colors.textSecondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
-
-            Spacer()
-
+        DSEmptyStateView(
+            style: .error(systemImage: "lock.shield.fill"),
+            title: "受系统保护的核心应用",
+            subtitle: plan.warningMessage ?? "Apple 系统应用禁止卸载"
+        ) {
             Button("关闭") {
                 dismiss()
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.regular)
-            .padding(.bottom, 20)
+            .padding(.top, DesignSystem.Spacing.s)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: - 执行结果视图
     @ViewBuilder
     private func resultView(_ result: UninstallResult) -> some View {
-        VStack(spacing: 16) {
-            Spacer()
-
-            Image(systemName: result.isSuccess ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                .font(.system(size: 44))
-                .foregroundStyle(result.isSuccess ? DesignSystem.Colors.success : DesignSystem.Colors.warning)
-
-            Text(result.isSuccess ? "卸载完成" : "卸载未完全成功")
-                .font(DesignSystem.Typography.headline)
-                .foregroundStyle(DesignSystem.Colors.textPrimary)
-
-            if let msg = result.message {
-                Text(msg)
-                    .font(DesignSystem.Typography.meta)
-                    .foregroundStyle(DesignSystem.Colors.textSecondary)
-            }
-
-            if result.totalFreedBytes > 0 {
-                Text("已释放约 \(result.formattedFreedSize) 空间（已安全移至废纸篓）")
-                    .font(DesignSystem.Typography.badge)
-                    .foregroundStyle(Color.blue)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(Color.blue.opacity(0.10), in: Capsule())
-            }
-
-            if !result.failedPaths.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("未能移入废纸篓的文件：")
-                        .font(DesignSystem.Typography.meta.weight(.semibold))
-                        .foregroundStyle(DesignSystem.Colors.warning)
-
-                    ForEach(Array(result.failedPaths.keys.prefix(3)), id: \.self) { path in
-                        Text(path)
-                            .font(.system(size: 10, design: .monospaced))
-                            .foregroundStyle(DesignSystem.Colors.textTertiary)
-                            .lineLimit(1)
-                    }
+        DSEmptyStateView(
+            style: result.isSuccess ? .success(systemImage: "checkmark") : .warning(systemImage: "exclamationmark.triangle.fill"),
+            title: result.isSuccess ? "卸载完成" : "卸载未完全成功",
+            subtitle: result.message
+        ) {
+            VStack(spacing: DesignSystem.Spacing.m) {
+                if result.totalFreedBytes > 0 {
+                    DSBadge("已释放约 \(result.formattedFreedSize) 空间（已移至废纸篓）", color: DesignSystem.Colors.accent)
                 }
-                .padding(10)
-                .background(DesignSystem.Colors.subtleFill, in: RoundedRectangle(cornerRadius: 6))
-                .padding(.horizontal, 24)
-            }
 
-            Spacer()
+                if !result.failedPaths.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("未能移入废纸篓的文件：")
+                            .font(DesignSystem.Typography.meta.weight(.semibold))
+                            .foregroundStyle(DesignSystem.Colors.warning)
 
-            Button("完成") {
-                dismiss()
-                onCompleted()
+                        ForEach(Array(result.failedPaths.keys.prefix(3)), id: \.self) { path in
+                            Text(path)
+                                .font(DesignSystem.Typography.version)
+                                .foregroundStyle(DesignSystem.Colors.textTertiary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                    }
+                    .padding(10)
+                    .frame(maxWidth: 380, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
+                            .fill(DesignSystem.Colors.cardBackground)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
+                            .strokeBorder(DesignSystem.Colors.hairline, lineWidth: 0.5)
+                    )
+                }
+
+                Button("完成") {
+                    dismiss()
+                    onCompleted()
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.regular)
+                .padding(.top, DesignSystem.Spacing.xs)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.regular)
-            .padding(.bottom, 20)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // 执行卸载

@@ -305,14 +305,14 @@ public struct CockpitView: View {
 
     // MARK: - 工具栏 Slogan 字标（与搜索框同排）
     private var toolbarSlogan: some View {
-        HStack(spacing: 4) {
+        HStack(alignment: .firstTextBaseline, spacing: 3.5) {
             Text("最好用的")
-                .font(.system(size: 12, weight: .regular))
+                .font(DesignSystem.Typography.meta)
                 .foregroundStyle(DesignSystem.Colors.textSecondary)
-                .tracking(-0.3)
+                .tracking(-0.2)
 
             Text("Mac")
-                .font(.system(size: 14, weight: .heavy))
+                .font(.system(size: 13, weight: .heavy))
                 .foregroundStyle(
                     LinearGradient(
                         colors: [
@@ -323,12 +323,12 @@ public struct CockpitView: View {
                         endPoint: .bottomTrailing
                     )
                 )
-                .tracking(-0.5)
+                .tracking(-0.4)
 
             Text("软件管理工具")
-                .font(.system(size: 13, weight: .semibold))
+                .font(DesignSystem.Typography.headline)
                 .foregroundStyle(DesignSystem.Colors.textPrimary)
-                .tracking(-0.3)
+                .tracking(-0.2)
         }
         .fixedSize()
         .padding(.leading, 4)
@@ -371,44 +371,54 @@ public struct CockpitView: View {
         }
     }
 
-    // MARK: - 侧栏底部设置行（最底一行，设置入口永远最后）
+    // MARK: - 侧栏底部设置行（最底一行，设置入口永远最后，图标与主导航 18pt 槽位对齐）
     private var sidebarFooter: some View {
-        Button {
-            WindowManager.openOrFocusSettingsWindow(openWindow: openWindow)
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 14))
-                    .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.70) : Color.white.opacity(0.85))
-                    .frame(width: 16, height: 16)
+        VStack(spacing: 0) {
+            Rectangle()
+                .fill(Color.white.opacity(0.10))
+                .frame(height: 0.5)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 6)
 
-                Text("设置")
-                    .font(.system(size: 13, weight: colorScheme == .dark ? .regular : .medium))
-                    .foregroundStyle(Color.white.opacity(0.92))
-                    .lineLimit(1)
+            Button {
+                WindowManager.openOrFocusSettingsWindow(openWindow: openWindow)
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 14))
+                        .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.72) : Color.white.opacity(0.86))
+                        .frame(width: 18, height: 18)
 
-                Spacer()
+                    Text("设置")
+                        .font(DesignSystem.Typography.body.weight(colorScheme == .dark ? .regular : .medium))
+                        .foregroundStyle(Color.white.opacity(0.92))
+                        .lineLimit(1)
 
-                Text(AppVersion.display)
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.45) : Color.white.opacity(0.65))
+                    Spacer()
+
+                    Text(AppVersion.display)
+                        .font(DesignSystem.Typography.version)
+                        .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.48) : Color.white.opacity(0.68))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(
+                    RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
+                        .fill(isSettingsHovered ? (colorScheme == .dark ? Color.white.opacity(0.10) : Color.white.opacity(0.14)) : Color.clear)
+                )
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .onHover { hovering in
+                isSettingsHovered = hovering
+            }
+            .help("打开设置 (⌘,)")
+            .accessibilityLabel("打开设置")
             .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(isSettingsHovered ? (colorScheme == .dark ? Color.white.opacity(0.10) : Color.white.opacity(0.14)) : Color.clear)
-            )
-            .contentShape(Rectangle())
+            .padding(.bottom, 8)
         }
-        .buttonStyle(.plain)
-        .onHover { hovering in
-            isSettingsHovered = hovering
-        }
-        .help("打开设置 (⌘,)")
-        .padding(.horizontal, 8)
-        .padding(.top, 2)
-        .padding(.bottom, 8)
     }
 
     // MARK: - 侧栏 v3：品牌头 + 导航项 + 来源紧凑列表 + 底部设置（docs/10 §2 & 迭代 2.10）
@@ -489,21 +499,21 @@ public struct CockpitView: View {
                         selectedTab = .ignored
                     }
 
-                    // 来源分组：间距 18pt，hairline 分隔线，组头 11pt medium 白色 60%
+                    // 来源分组：与上方主导航 16pt 基准线严格对齐（外 8pt + 内 8pt）
                     if !sourceStatsList.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             Rectangle()
                                 .fill(Color.white.opacity(0.12))
                                 .frame(height: 0.5)
-                                .padding(.horizontal, 4)
+                                .padding(.horizontal, 8)
 
                             Text("来源")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(Color.white.opacity(0.60))
-                                .padding(.horizontal, 4)
+                                .font(DesignSystem.Typography.meta.weight(.medium))
+                                .foregroundStyle(Color.white.opacity(0.62))
+                                .padding(.horizontal, 8)
                         }
-                        .padding(.top, 18)
-                        .padding(.bottom, 4)
+                        .padding(.top, 14)
+                        .padding(.bottom, 2)
 
                         ForEach(sourceStatsList, id: \.name) { src in
                             SidebarRow(
@@ -531,8 +541,9 @@ public struct CockpitView: View {
                 }
                 .padding(.horizontal, 8)
                 .padding(.top, 10)
-                .padding(.bottom, 4)
+                .padding(.bottom, 8)
             }
+            .scrollIndicators(.hidden)
 
             // 底部只保留设置行（品牌块已上移至顶部）
             sidebarFooter
@@ -620,7 +631,7 @@ public struct CockpitView: View {
             ToolbarItemGroup(placement: .primaryAction) {
                 HStack(spacing: DesignSystem.Spacing.xs) {
                     Image(systemName: "magnifyingglass")
-                        .foregroundStyle(DesignSystem.Colors.textSecondary)
+                        .foregroundStyle(isSearchFocused ? DesignSystem.Colors.accent : DesignSystem.Colors.textSecondary)
                         .font(DesignSystem.Typography.meta)
                         .frame(width: 14, height: 14)
 
@@ -628,7 +639,7 @@ public struct CockpitView: View {
                         .focused($isSearchFocused)
                         .textFieldStyle(.plain)
                         .font(DesignSystem.Typography.body)
-                        .frame(width: 160)
+                        .frame(width: 164)
 
                     if !searchText.isEmpty {
                         Button {
@@ -636,14 +647,26 @@ public struct CockpitView: View {
                         } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .foregroundStyle(DesignSystem.Colors.textSecondary)
+                                .font(DesignSystem.Typography.meta)
                                 .frame(width: 14, height: 14)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("清除搜索")
                     }
                 }
-                .padding(.horizontal, DesignSystem.Spacing.s)
-                .padding(.vertical, DesignSystem.Spacing.xs)
-                .background(DesignSystem.Colors.subtleFill, in: RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(
+                    RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
+                        .fill(DesignSystem.Colors.subtleFill)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
+                        .strokeBorder(
+                            isSearchFocused ? DesignSystem.Colors.accent.opacity(0.55) : DesignSystem.Colors.hairline,
+                            lineWidth: isSearchFocused ? 1 : 0.5
+                        )
+                )
 
                 // 排序菜单（与搜索框同组，随组一起落到工具栏尾区）
                 Menu {
@@ -715,19 +738,23 @@ public struct CockpitView: View {
                     .font(DesignSystem.Typography.meta)
                     .foregroundStyle(DesignSystem.Colors.textSecondary)
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
             .padding(.vertical, 6)
             .background(DesignSystem.Colors.accent.opacity(0.08))
-            .overlay(Divider(), alignment: .bottom)
+            .overlay(alignment: .bottom) { DSHairline() }
         }
         .buttonStyle(.plain)
     }
 
-    // MARK: - 底部状态栏
+    // MARK: - 底部状态栏（与内容区 16pt 基准线严格对齐）
     private var bottomStatusBar: some View {
         HStack(spacing: DesignSystem.Spacing.s) {
             if selectedTab == .scan {
                 if appState.isLoading {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .scaleEffect(0.75)
+                        .frame(width: 12, height: 12)
                     Text("正在扫描更新…")
                 } else if let lastScan = appState.lastScanDate {
                     Text("上次扫描 \(lastScan.formatted(date: .omitted, time: .shortened))")
@@ -741,6 +768,10 @@ public struct CockpitView: View {
                 Text("\(appState.remainingCount) 项待更新")
             } else if selectedTab == .allSoftware {
                 if inventoryService.isLoading {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .scaleEffect(0.75)
+                        .frame(width: 12, height: 12)
                     Text("正在扫描软件清单…")
                 } else if let lastScan = inventoryService.lastScanDate {
                     Text("上次整理 \(lastScan.formatted(date: .omitted, time: .shortened))")
@@ -756,41 +787,38 @@ public struct CockpitView: View {
                 Text("安全红线：所有清理操作一律移入废纸篓，支持随时放回")
             } else {
                 Text("已忽略软件")
+                if !appState.ignoreRules.isEmpty {
+                    Text("·").foregroundStyle(DesignSystem.Colors.textTertiary)
+                    Text("\(appState.ignoreRules.count) 条规则")
+                }
             }
 
             Spacer()
         }
         .font(DesignSystem.Typography.meta)
+        .monospacedDigit()
         .foregroundStyle(DesignSystem.Colors.textSecondary)
-        .padding(.horizontal, 14)
+        .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
         .padding(.vertical, 7)
         .background(Color(nsColor: .windowBackgroundColor))
-        .overlay(Divider(), alignment: .top)
+        .overlay(alignment: .top) { DSHairline() }
     }
 
-    // MARK: - 已忽略真实页
+    // MARK: - 已忽略真实页（与 Scan/Inventory 共用 16pt 基准线与两行行高节奏）
     private var ignoredRulesView: some View {
         VStack(spacing: 0) {
             if appState.ignoreRules.isEmpty {
-                VStack(spacing: 12) {
-                    Spacer()
-                    Image(systemName: "eye.slash")
-                        .font(.system(size: 40))
-                        .foregroundStyle(DesignSystem.Colors.textTertiary)
-                    Text("没有被忽略的软件")
-                        .font(DesignSystem.Typography.bodyMedium)
-                        .foregroundStyle(DesignSystem.Colors.textPrimary)
-                    Text("右键待更新项，选择忽略规则后在此查看")
-                        .font(DesignSystem.Typography.meta)
-                        .foregroundStyle(DesignSystem.Colors.textSecondary)
-                    Spacer()
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                DSEmptyStateView(
+                    style: .neutral(systemImage: "eye.slash"),
+                    title: "没有被忽略的软件",
+                    subtitle: "右键待更新项，选择忽略规则后在此查看"
+                )
             } else {
-                HStack {
-                    Text("\(appState.ignoreRules.count) 条规则")
-                        .font(DesignSystem.Typography.meta.weight(.medium))
+                HStack(spacing: DesignSystem.Spacing.s) {
+                    Text("\(appState.ignoreRules.count) 条忽略规则")
+                        .font(DesignSystem.Typography.bodyMedium)
                         .foregroundStyle(DesignSystem.Colors.textSecondary)
+                        .monospacedDigit()
                     Spacer()
                     Button("全部恢复") {
                         appState.restoreAll()
@@ -798,55 +826,20 @@ public struct CockpitView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(Color(nsColor: .controlBackgroundColor).opacity(0.5))
-                .overlay(Divider(), alignment: .bottom)
+                .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
+                .padding(.vertical, DesignSystem.Spacing.s)
+                .background(DesignSystem.Colors.barBackground)
+                .overlay(alignment: .bottom) { DSHairline() }
 
                 ScrollView {
-                    LazyVStack(spacing: 8) {
+                    LazyVStack(spacing: DesignSystem.Spacing.rowSpacing) {
                         ForEach(appState.ignoreRules) { rule in
-                            HStack(spacing: 8) {
-                                Circle()
-                                    .fill(EcosystemTheme.color(for: rule.providerId))
-                                    .frame(width: 6, height: 6)
-                                Text(rule.name)
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundStyle(DesignSystem.Colors.textPrimary)
-                                    .lineLimit(1)
-                                Text(EcosystemTheme.displayName(for: rule.providerId))
-                                    .font(DesignSystem.Typography.badge)
-                                    .foregroundStyle(DesignSystem.Colors.textSecondary)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(DesignSystem.Colors.subtleFill, in: Capsule())
-                                Spacer()
-                                VStack(alignment: .trailing, spacing: 2) {
-                                    if rule.scope == .forever {
-                                        Text("永久")
-                                            .font(DesignSystem.Typography.badge)
-                                            .foregroundStyle(DesignSystem.Colors.warning)
-                                    } else if let until = rule.until {
-                                        Text("至 \(until.formatted(date: .numeric, time: .omitted))")
-                                            .font(DesignSystem.Typography.badge)
-                                            .foregroundStyle(DesignSystem.Colors.textSecondary)
-                                    }
-                                    Text(rule.createdAt.formatted(date: .numeric, time: .omitted))
-                                        .font(.system(size: 9))
-                                        .foregroundStyle(DesignSystem.Colors.textTertiary)
-                                }
-                                Button("恢复") {
-                                    appState.restore(rule: rule)
-                                }
-                                .buttonStyle(.bordered)
-                                .controlSize(.mini)
+                            IgnoredRuleRow(rule: rule) {
+                                appState.restore(rule: rule)
                             }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .background(DesignSystem.Colors.subtleFill, in: RoundedRectangle(cornerRadius: 8))
                         }
                     }
-                    .padding(12)
+                    .padding(DesignSystem.Spacing.listOuterPadding)
                 }
             }
         }
@@ -945,8 +938,10 @@ private struct SidebarRow: View {
     private var textColor: Color {
         if isDimmed {
             return colorScheme == .dark ? Color.white.opacity(0.40) : Color.white.opacity(0.65)
+        } else if compact && !isSelected {
+            return colorScheme == .dark ? Color.white.opacity(0.82) : Color.white.opacity(0.88)
         } else {
-            return Color.white.opacity(0.92)
+            return Color.white.opacity(0.94)
         }
     }
 
@@ -961,41 +956,44 @@ private struct SidebarRow: View {
     }
 
     private var badgeFillColor: Color {
-        return Color.white.opacity(0.12)
+        return isSelected ? Color.white.opacity(0.20) : Color.white.opacity(0.12)
     }
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: compact ? 6 : 8) {
+            HStack(spacing: 8) {
                 if let icon = icon {
                     Image(systemName: icon)
-                        .font(.system(size: 15))
+                        .font(.system(size: 14, weight: isSelected ? .medium : .regular))
                         .foregroundStyle(iconColor)
                         .frame(width: 18, height: 18)
                 } else if let dotColor = dotColor {
                     Circle()
                         .fill(dotColor)
-                        .frame(width: compact ? 6 : 8, height: compact ? 6 : 8)
+                        .frame(width: 6, height: 6)
                         .overlay(Circle().stroke(Color.white.opacity(0.35), lineWidth: 0.5))
-                        .frame(width: compact ? 12 : 18, height: compact ? 12 : 18)
+                        .frame(width: 18, height: 18)
                 }
 
                 Text(title)
-                    .font(.system(size: compact ? 12 : 13, weight: isSelected ? .semibold : (colorScheme == .dark ? .regular : .medium)))
+                    .font(DesignSystem.Typography.body.weight(isSelected ? .semibold : (compact ? .regular : (colorScheme == .dark ? .regular : .medium))))
                     .foregroundStyle(textColor)
                     .lineLimit(1)
 
-                Spacer()
+                Spacer(minLength: 4)
 
                 if let count = badgeCount, count > 0 {
                     if compact {
                         Text("\(count)")
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.50) : Color.white.opacity(0.65))
+                            .font(DesignSystem.Typography.version)
+                            .monospacedDigit()
+                            .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.55) : Color.white.opacity(0.70))
+                            .padding(.trailing, 4)
                     } else {
                         Text("\(count)")
                             .font(DesignSystem.Typography.badge.weight(.semibold))
-                            .foregroundStyle(Color.white.opacity(0.92))
+                            .monospacedDigit()
+                            .foregroundStyle(Color.white.opacity(0.94))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1.5)
                             .frame(minWidth: 20)
@@ -1005,14 +1003,100 @@ private struct SidebarRow: View {
             }
             .padding(.horizontal, 8)
             .padding(.vertical, compact ? 2 : 5)
-            .frame(height: compact ? 28 : nil)
+            .frame(height: compact ? 28 : 30)
             .background(
-                RoundedRectangle(cornerRadius: compact ? 6 : 8)
+                RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
                     .fill(selectionFillColor)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
+                    .strokeBorder(
+                        isSelected ? Color.white.opacity(colorScheme == .dark ? 0.14 : 0.20) : Color.clear,
+                        lineWidth: 0.5
+                    )
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            isHovered = hovering
+        }
+    }
+}
+
+/// 已忽略规则行（与主列表统一 56pt 行高、16pt 左对齐基准线、两行结构）
+private struct IgnoredRuleRow: View {
+    let rule: IgnoreRule
+    let onRestore: () -> Void
+
+    @State private var isHovered: Bool = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: DesignSystem.Spacing.m) {
+            ZStack {
+                RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
+                    .fill(EcosystemTheme.color(for: rule.providerId).opacity(0.14))
+                    .frame(width: DesignSystem.RowMetrics.iconSize, height: DesignSystem.RowMetrics.iconSize)
+                Image(systemName: "eye.slash")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(EcosystemTheme.color(for: rule.providerId))
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(rule.name)
+                        .font(DesignSystem.Typography.bodyMedium)
+                        .foregroundStyle(DesignSystem.Colors.textPrimary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+
+                    if rule.scope == .forever {
+                        DSBadge("永久忽略", color: DesignSystem.Colors.warning)
+                    } else if let until = rule.until {
+                        DSBadge(neutral: "至 \(until.formatted(date: .numeric, time: .omitted))")
+                    }
+                }
+
+                HStack(spacing: 4) {
+                    Circle()
+                        .fill(EcosystemTheme.color(for: rule.providerId))
+                        .frame(width: DesignSystem.Spacing.dotSize, height: DesignSystem.Spacing.dotSize)
+
+                    Text(EcosystemTheme.displayName(for: rule.providerId))
+                        .font(DesignSystem.Typography.meta)
+                        .foregroundStyle(DesignSystem.Colors.textSecondary)
+                        .lineLimit(1)
+
+                    Text("·")
+                        .font(DesignSystem.Typography.meta)
+                        .foregroundStyle(DesignSystem.Colors.textTertiary)
+
+                    Text("添加于 \(rule.createdAt.formatted(date: .numeric, time: .omitted))")
+                        .font(DesignSystem.Typography.meta)
+                        .foregroundStyle(DesignSystem.Colors.textTertiary)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer(minLength: 8)
+
+            Button("恢复") {
+                onRestore()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .opacity(isHovered ? 1.0 : 0.72)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: isHovered)
+        }
+        .padding(.horizontal, DesignSystem.RowMetrics.horizontalPadding)
+        .frame(height: DesignSystem.RowMetrics.rowHeight)
+        .background(
+            RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
+                .fill(isHovered ? DesignSystem.Colors.rowHoverBackground : Color.clear)
+        )
+        .contentShape(Rectangle())
         .onHover { hovering in
             isHovered = hovering
         }

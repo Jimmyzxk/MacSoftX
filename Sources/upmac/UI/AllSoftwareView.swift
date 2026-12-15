@@ -158,7 +158,7 @@ public struct AllSoftwareView: View {
                             )
                         }
                     }
-                    .padding(8)
+                    .padding(DesignSystem.Spacing.listOuterPadding)
                 }
             }
         }
@@ -181,109 +181,100 @@ public struct AllSoftwareView: View {
 
     // MARK: - 失败状态
     private var loadFailedState: some View {
-        VStack(spacing: DesignSystem.Spacing.m) {
-            Image(systemName: "exclamationmark.triangle")
-                .font(.system(size: 32))
-                .foregroundStyle(DesignSystem.Colors.error)
-
-            Text("软件清单扫描遇到错误")
-                .font(DesignSystem.Typography.bodyMedium)
-                .foregroundStyle(DesignSystem.Colors.textPrimary)
-
-            Text("部分软件源执行失败，请检查网络或权限设置")
-                .font(DesignSystem.Typography.meta)
-                .foregroundStyle(DesignSystem.Colors.textSecondary)
-
+        DSEmptyStateView(
+            style: .error(systemImage: "exclamationmark.triangle.fill"),
+            title: "软件清单扫描遇到错误",
+            subtitle: "部分软件源执行失败，请检查网络或权限设置"
+        ) {
             Button {
                 Task {
                     await inventoryService.refresh()
                 }
             } label: {
-                Label("重新扫描", systemImage: "arrow.clockwise")
+                Label("立即扫描", systemImage: "arrow.clockwise")
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
+            .padding(.top, DesignSystem.Spacing.xs)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: - 空状态（确实为 0）
     private var emptyState: some View {
-        VStack(spacing: DesignSystem.Spacing.m) {
-            Image(systemName: "shippingbox")
-                .font(.system(size: 36))
-                .foregroundStyle(DesignSystem.Colors.textTertiary)
-
-            Text("未检测到已安装的软件")
-                .font(DesignSystem.Typography.bodyMedium)
-                .foregroundStyle(DesignSystem.Colors.textPrimary)
-
+        DSEmptyStateView(
+            style: .neutral(systemImage: "shippingbox"),
+            title: "未检测到已安装的软件",
+            subtitle: "点击下方按钮重新检查本地应用与命令行工具"
+        ) {
             Button {
                 Task {
                     await inventoryService.refresh()
                 }
             } label: {
-                Label("重新扫描", systemImage: "arrow.clockwise")
+                Label("立即扫描", systemImage: "arrow.clockwise")
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
+            .padding(.top, DesignSystem.Spacing.xs)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: - 搜索/过滤无结果空状态
     private var searchEmptyState: some View {
-        VStack(spacing: DesignSystem.Spacing.m) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 32))
-                .foregroundStyle(DesignSystem.Colors.textTertiary)
-
-            Text("未找到匹配软件")
-                .font(DesignSystem.Typography.bodyMedium)
-                .foregroundStyle(DesignSystem.Colors.textPrimary)
-
+        DSEmptyStateView(
+            style: .neutral(systemImage: "magnifyingglass"),
+            title: "未找到匹配软件",
+            subtitle: (selectedSourceFilter != nil || onlyShowUnmanaged) ? "当前启用了筛选条件，可一键重置" : "尝试换个关键词搜索"
+        ) {
             if selectedSourceFilter != nil || onlyShowUnmanaged {
-                Button("重置所有过滤") {
+                Button("重置筛选") {
                     selectedSourceFilter = nil
                     onlyShowUnmanaged = false
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+                .padding(.top, DesignSystem.Spacing.xs)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    // MARK: - 顶部统计条（简化为：X 应用 · Y 命令行，12pt secondary，数字 medium）
+    // MARK: - 顶部统计条（与内容区 16pt 基准线严格对齐，遵循 13pt/11pt 字号标尺）
     private var topStatsBar: some View {
-        HStack(spacing: DesignSystem.Spacing.m) {
-            HStack(spacing: DesignSystem.Spacing.xs) {
+        let isFiltered = selectedSourceFilter != nil || onlyShowUnmanaged || categoryFilter != .all || !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+
+        return HStack(spacing: DesignSystem.Spacing.s) {
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text("\(inventoryService.appCount)")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(DesignSystem.Typography.bodyBold)
+                    .monospacedDigit()
                     .foregroundStyle(DesignSystem.Colors.textPrimary)
                 Text("应用")
-                    .font(.system(size: 12, weight: .regular))
+                    .font(DesignSystem.Typography.body)
                     .foregroundStyle(DesignSystem.Colors.textSecondary)
             }
 
             Text("·")
-                .font(.system(size: 12))
+                .font(DesignSystem.Typography.meta)
                 .foregroundStyle(DesignSystem.Colors.textTertiary)
 
-            HStack(spacing: DesignSystem.Spacing.xs) {
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text("\(inventoryService.cliCount)")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(DesignSystem.Typography.bodyBold)
+                    .monospacedDigit()
                     .foregroundStyle(DesignSystem.Colors.textPrimary)
                 Text("命令行")
-                    .font(.system(size: 12, weight: .regular))
+                    .font(DesignSystem.Typography.body)
                     .foregroundStyle(DesignSystem.Colors.textSecondary)
             }
 
-            // 来源过滤指示胶囊（保留，仅为已选过滤时显现）
+            // 来源过滤指示芯片
             if let filter = selectedSourceFilter {
                 HStack(spacing: 4) {
-                    Text("来源: \(filter)")
-                        .font(DesignSystem.Typography.badge)
+                    Circle()
+                        .fill(EcosystemTheme.color(for: filter))
+                        .frame(width: DesignSystem.Spacing.dotSize, height: DesignSystem.Spacing.dotSize)
+                    Text("来源：\(filter)")
+                        .font(DesignSystem.RowMetrics.badgeFont)
                         .foregroundStyle(DesignSystem.Colors.textPrimary)
                     Button {
                         selectedSourceFilter = nil
@@ -293,45 +284,78 @@ public struct AllSoftwareView: View {
                             .foregroundStyle(DesignSystem.Colors.textSecondary)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("清除来源筛选")
                 }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(DesignSystem.Colors.subtleFill, in: Capsule())
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(DesignSystem.Colors.subtleFill, in: RoundedRectangle(cornerRadius: DesignSystem.RowMetrics.badgeCornerRadius))
             }
 
-            Spacer()
+            // 手动安装过滤指示芯片
+            if onlyShowUnmanaged {
+                HStack(spacing: 4) {
+                    Text("手动安装")
+                        .font(DesignSystem.RowMetrics.badgeFont)
+                        .foregroundStyle(DesignSystem.Colors.warning)
+                    Button {
+                        onlyShowUnmanaged = false
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(DesignSystem.Colors.warning.opacity(0.8))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("清除手动安装筛选")
+                }
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(DesignSystem.Colors.warning.opacity(0.14), in: RoundedRectangle(cornerRadius: DesignSystem.RowMetrics.badgeCornerRadius))
+            }
+
+            Spacer(minLength: 8)
+
+            if isFiltered {
+                Text("显示 \(filteredItems.count) / \(inventoryService.items.count)")
+                    .font(DesignSystem.Typography.meta)
+                    .monospacedDigit()
+                    .foregroundStyle(DesignSystem.Colors.textTertiary)
+            }
 
             if inventoryService.isLoading {
                 ProgressView()
                     .controlSize(.small)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.5))
-        .overlay(Divider(), alignment: .bottom)
+        .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
+        .padding(.vertical, DesignSystem.Spacing.s)
+        .background(DesignSystem.Colors.barBackground)
+        .overlay(alignment: .bottom) { DSHairline() }
     }
 
     // MARK: - 错误细横幅
     private var errorBanner: some View {
-        HStack(spacing: DesignSystem.Spacing.s) {
+        let errorSummary = inventoryService.lastErrors.keys.sorted().compactMap { sourceId -> String? in
+            guard let msg = inventoryService.lastErrors[sourceId] else { return nil }
+            return "\(EcosystemTheme.displayName(for: sourceId))：\(msg)"
+        }.joined(separator: "；")
+
+        return HStack(spacing: DesignSystem.Spacing.s) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(DesignSystem.Colors.warning)
                 .font(DesignSystem.Typography.meta)
 
-            Text("清单扫描部分源警告：")
-                .font(DesignSystem.Typography.meta.weight(.bold))
+            Text("清单告警")
+                .font(DesignSystem.Typography.meta.weight(.semibold))
+                .foregroundStyle(DesignSystem.Colors.textPrimary)
+                .fixedSize(horizontal: true, vertical: false)
 
-            ForEach(Array(inventoryService.lastErrors.keys.sorted()), id: \.self) { sourceId in
-                if let msg = inventoryService.lastErrors[sourceId] {
-                    Text("\(sourceId): \(msg)")
-                        .font(DesignSystem.Typography.meta)
-                        .foregroundStyle(DesignSystem.Colors.textSecondary)
-                        .lineLimit(1)
-                }
-            }
+            Text(errorSummary)
+                .font(DesignSystem.Typography.meta)
+                .foregroundStyle(DesignSystem.Colors.textSecondary)
+                .lineLimit(2)
+                .truncationMode(.tail)
 
-            Spacer()
+            Spacer(minLength: 8)
 
             Button("关闭") {
                 inventoryService.lastErrors.removeAll()
@@ -340,9 +364,9 @@ public struct AllSoftwareView: View {
             .font(DesignSystem.Typography.meta)
             .foregroundStyle(DesignSystem.Colors.textSecondary)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 6)
-        .background(DesignSystem.Colors.warning.opacity(0.1))
-        .overlay(Divider(), alignment: .bottom)
+        .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
+        .padding(.vertical, 7)
+        .background(DesignSystem.Colors.warning.opacity(0.10))
+        .overlay(alignment: .bottom) { DSHairline() }
     }
 }
