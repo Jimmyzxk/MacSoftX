@@ -42,6 +42,24 @@ public struct ScanReport: Codable, Sendable {
 }
 
 public enum ScanMode {
+    static func query(_ provider: any UpdateProvider, includeCask: Bool) async -> ScanReport.ProviderReport {
+        let available = await provider.isAvailable()
+        var items: [UpdateItem] = []
+        var failure: String?
+        if available && !Task.isCancelled {
+            if let apps = provider as? AppUpdateProvider {
+                let report = await apps.report(includeCask: includeCask)
+                items = report.items
+                failure = report.error
+            } else {
+                do { items = try await provider.fetchOutdated() }
+                catch { failure = error.localizedDescription }
+            }
+        }
+        return ScanReport.ProviderReport(providerId: provider.id, displayName: provider.displayName, isAvailable: available,
+                                         count: items.count, items: items, error: failure)
+    }
+
     public static func execute(
         providers: [any UpdateProvider] = [BrewProvider(), MasProvider(), AppUpdateProvider(), NpmProvider(), GemProvider(), UvProvider()],
         includeCask: Bool = true
@@ -50,44 +68,7 @@ public enum ScanMode {
 
         await withTaskGroup(of: ScanReport.ProviderReport.self) { group in
             for provider in providers {
-                group.addTask {
-                    guard await provider.isAvailable() else {
-                        return ScanReport.ProviderReport(
-                            providerId: provider.id,
-                            displayName: provider.displayName,
-                            isAvailable: false,
-                            count: 0,
-                            items: [],
-                            error: nil
-                        )
-                    }
-
-                    do {
-                        let items: [UpdateItem]
-                        if !includeCask, let appProv = provider as? AppUpdateProvider {
-                            items = try await appProv.fetchOutdatedWithoutCask()
-                        } else {
-                            items = try await provider.fetchOutdated()
-                        }
-                        return ScanReport.ProviderReport(
-                            providerId: provider.id,
-                            displayName: provider.displayName,
-                            isAvailable: true,
-                            count: items.count,
-                            items: items,
-                            error: nil
-                        )
-                    } catch {
-                        return ScanReport.ProviderReport(
-                            providerId: provider.id,
-                            displayName: provider.displayName,
-                            isAvailable: true,
-                            count: 0,
-                            items: [],
-                            error: error.localizedDescription
-                        )
-                    }
-                }
+                group.addTask { await query(provider, includeCask: includeCask) }
             }
 
             for await report in group {

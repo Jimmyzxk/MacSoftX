@@ -9,115 +9,103 @@ public final class AppUpdateProvider: UpdateProvider, @unchecked Sendable {
 
     private let fileManager: FileManager
 
+    private let fixtures: [ScannedApp]?
+    private func scan() -> [ScannedApp] {
+        fixtures ?? AppScanService.scanInstalledApplications(fileManager: fileManager)
+    }
+    private let checker: CaskVersionChecker
+    private let managed: @Sendable () async -> (tokens: Set<String>, paths: Set<String>)
+
     public init(fileManager: FileManager = .default) {
         self.fileManager = fileManager
+        fixtures = nil
+        checker = .shared
+        managed = { await Self.loadBrewManagedCasks() }
     }
 
-    public func isAvailable() async -> Bool {
-        // macOS 环境恒常可用
-        true
+    init(apps: [ScannedApp], checker: CaskVersionChecker = .shared) {
+        fileManager = .default
+        fixtures = apps
+        self.checker = checker
+        managed = { ([], []) }
     }
 
-    /// 快速段：仅本地 Sparkle 检测（不含 Cask 网络）
-    public func fetchOutdatedWithoutCask() async throws -> [UpdateItem] {
-        let apps = AppScanService.scanInstalledApplications(fileManager: fileManager)
-        let sparkleApps = apps.filter { app in
-            !app.isAppStoreReceiptPresent &&
-            !(app.feedURL?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-        }
-        let sparkleResults: [UpdateItem] = await withTaskGroup(of: UpdateItem?.self, returning: [UpdateItem].self) { group in
-            for app in sparkleApps {
-                guard let feedURL = app.feedURL else { continue }
+    public func isAvailable() async -> Bool { true }
+
+    struct Report {
+        var items: [UpdateItem] = []
+        var errors: [String] = []
+        var error: String? { errors.isEmpty ? nil : errors.joined(separator: "，") }
+    }
+
+    private enum Check { case checked(UpdateItem?), fetchFailed, parseFailed }
+
+    private func check(_ apps: [ScannedApp], source: String,
+                       lookup: @escaping @Sendable (ScannedApp) async throws -> UpdateItem?) async -> Report {
+        await withTaskGroup(of: Check.self) { group in
+            for app in apps {
                 group.addTask {
                     do {
-                        guard let bestItem = try await AppcastFetcher.fetchLatestItem(from: feedURL, timeout: 5.0) else {
-                            return nil
-                        }
-                        let latest = bestItem.displayVersion
-                        let current = app.version
-                        if SparkleVersionComparator.compare(latest, current) == .orderedDescending {
-                            return UpdateItem(
-                                providerId: "apps",
-                                name: app.name,
-                                currentVersion: current,
-                                latestVersion: latest,
-                                kind: .app,
-                                needsSudo: false,
-                                requiresLogin: false,
-                                externalId: app.path
-                            )
-                        }
-                    } catch {}
-                    return nil
+                        try Task.checkCancellation()
+                        return .checked(try await lookup(app))
+                    } catch ProviderError.parsingFailed { return .parseFailed }
+                    catch { return .fetchFailed }
                 }
             }
-            var outdated: [UpdateItem] = []
-            for await item in group { if let item = item { outdated.append(item) } }
-            return outdated
+            var report = Report()
+            var fetch = 0, parse = 0
+            for await result in group {
+                switch result {
+                case .checked(let item): if let item { report.items.append(item) }
+                case .fetchFailed: fetch += 1
+                case .parseFailed: parse += 1
+                }
+            }
+            if fetch > 0 { report.errors.append("\(source) 抓取失败 \(fetch) 项") }
+            if parse > 0 { report.errors.append("\(source) 解析失败 \(parse) 项") }
+            report.items.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            return report
         }
-        return sparkleResults.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    /// 慢速段：Cask 网络检测（渐进式后台补齐）
-    public func fetchCaskUpdates() async throws -> [UpdateItem] {
-        let apps = AppScanService.scanInstalledApplications(fileManager: fileManager)
-        let sparkleApps = apps.filter { app in
-            !app.isAppStoreReceiptPresent &&
-            !(app.feedURL?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-        }
-        let brewManaged = await Self.loadBrewManagedCasks()
-        let standaloneCandidates = apps.filter { app in
-            !app.isAppStoreReceiptPresent &&
-            (app.feedURL?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) &&
-            CaskVersionChecker.isAllowedPath(app.path)
-        }
-        let sparklePaths = Set(sparkleApps.map { $0.path })
-        let caskCandidates = standaloneCandidates.filter { app in
-            if sparklePaths.contains(app.path) { return false }
-            let tokens = CaskToken.candidateTokens(for: app.name)
-            if tokens.contains(where: { brewManaged.tokens.contains($0) }) { return false }
-            if brewManaged.paths.contains(app.path) { return false }
-            return true
-        }
-
-        let caskResults: [UpdateItem] = await withTaskGroup(of: UpdateItem?.self, returning: [UpdateItem].self) { group in
-            for app in caskCandidates {
-                group.addTask {
-                    guard let match = await CaskVersionChecker.shared.fetch(for: app) else { return nil }
-                    let current = app.version
-                    if SparkleVersionComparator.compare(match.latestVersion, current) == .orderedDescending {
-                        if VersionSpanChecker.isSuspicious(current: current, latest: match.latestVersion) {
-                            return nil
-                        }
-                        return UpdateItem(
-                            providerId: "apps",
-                            name: app.name,
-                            currentVersion: current,
-                            latestVersion: match.latestVersion,
-                            kind: .app,
-                            needsSudo: false,
-                            requiresLogin: false,
-                            externalId: app.path,
-                            infoURL: match.homepage,
-                            caskToken: match.token
-                        )
-                    }
-                    return nil
-                }
+    func report(includeCask: Bool) async -> Report {
+        let apps = scan().filter { !$0.isAppStoreReceiptPresent && $0.feedURL?.isEmpty == false }
+        var result = await check(apps, source: "Appcast") { app in
+            guard let url = app.feedURL, let best = try await AppcastFetcher.fetchLatestItem(from: url) else {
+                throw ProviderError.parsingFailed(app.name)
             }
-            var res: [UpdateItem] = []
-            for await item in group { if let item = item { res.append(item) } }
-            return res
+            guard SparkleVersionComparator.compare(best.displayVersion, app.version) == .orderedDescending else { return nil }
+            return UpdateItem(providerId: "apps", name: app.name, currentVersion: app.version,
+                              latestVersion: best.displayVersion, kind: .app, externalId: app.path, bundleId: app.bundleId)
         }
-        return caskResults.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        if includeCask {
+            let cask = await caskReport()
+            result.items += cask.items
+            result.errors += cask.errors
+        }
+        return result
+    }
+
+    func caskReport() async -> Report {
+        let candidates = scan().filter { !$0.isAppStoreReceiptPresent && ($0.feedURL?.isEmpty ?? true) && CaskVersionChecker.isAllowedPath($0.path) }
+        guard !candidates.isEmpty, !Task.isCancelled else { return Report() }
+        let brew = await managed()
+        let apps = candidates.filter { app in
+            !brew.paths.contains(app.path) && brew.tokens.isDisjoint(with: CaskToken.candidateTokens(for: app.name))
+        }
+        return await check(apps, source: "Cask") { [checker] app in
+            guard let match = try await checker.fetch(for: app),
+                  SparkleVersionComparator.compare(match.latestVersion, app.version) == .orderedDescending,
+                  !VersionSpanChecker.isSuspicious(current: app.version, latest: match.latestVersion) else { return nil }
+            return UpdateItem(providerId: "apps", name: app.name, currentVersion: app.version, latestVersion: match.latestVersion,
+                              kind: .app, externalId: app.path, infoURL: match.homepage, caskToken: match.token, bundleId: app.bundleId)
+        }
     }
 
     public func fetchOutdated() async throws -> [UpdateItem] {
-        // 全量：快速段 + 慢速段（CLI 默认）
-        let sparkle = try await fetchOutdatedWithoutCask()
-        let cask = (try? await fetchCaskUpdates()) ?? []
-        let combined = sparkle + cask
-        return combined.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let result = await report(includeCask: true)
+        if let message = result.error { throw ProviderError.commandFailed(message) }
+        return result.items
     }
 
     // MARK: - Brew 受管 Cask 单次探测（超时 30s，失败返回空）

@@ -474,11 +474,7 @@ public struct DetailFloatingView: View {
                         }
                     }
 
-                    Text(
-                        (item.caskToken != nil && !(item.caskToken?.isEmpty ?? true))
-                            ? "通过 Homebrew 下载中，完成后由 Homebrew 接管后续更新"
-                            : "正在通过 \(EcosystemTheme.displayName(for: item.providerId)) 执行更新…"
-                    )
+                    Text(item.progressMessage)
                     .font(DesignSystem.Typography.meta)
                     .foregroundStyle(DesignSystem.Colors.textTertiary)
                 }
@@ -508,7 +504,7 @@ public struct DetailFloatingView: View {
                             .font(DesignSystem.Typography.bodyMedium)
                             .foregroundStyle(DesignSystem.Colors.success)
                     }
-                    if let token = item.caskToken, !token.isEmpty {
+                    if item.takesOverWithBrew {
                         Text("已由 Homebrew 接管后续更新")
                             .font(DesignSystem.Typography.meta)
                             .foregroundStyle(DesignSystem.Colors.textTertiary)

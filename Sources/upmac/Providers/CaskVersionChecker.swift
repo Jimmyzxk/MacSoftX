@@ -210,10 +210,11 @@ public actor CaskVersionChecker {
     private var fileCacheLoaded = false
     private let cacheValidity: TimeInterval = 12 * 3600
 
-    private init() {}
+    private let session: URLSession
+    init(session: URLSession = URLSession(configuration: .ephemeral)) { self.session = session }
 
     // MARK: - 公开：为某应用获取 CaskMatch（命中才返回）
-    public func fetch(for app: ScannedApp) async -> CaskMatch? {
+    public func fetch(for app: ScannedApp) async throws -> CaskMatch? {
         let key = app.path // key=app 路径（按任务要求）
         // 安全护栏 a：仅处理 /Applications 与 ~/Applications
         guard Self.isAllowedPath(app.path) else { return nil }
@@ -238,13 +239,21 @@ public actor CaskVersionChecker {
         }
         let tokens = CaskToken.candidateTokens(for: app.name)
         var found: CaskMatch? = nil
+        var failure: Error?
         for token in tokens {
-            if let match = await fetchToken(token, localAppName: app.name) {
-                found = match
-                break
+            do {
+                try Task.checkCancellation()
+                if let match = try await fetchToken(token, localAppName: app.name) {
+                    found = match
+                    break
+                }
+            } catch {
+                failure = error
+                if Task.isCancelled { break }
             }
         }
         await semaphore.signal()
+        if found == nil, let failure { throw failure }
         if let match = found {
             let entry = CaskCacheEntry(latestVersion: match.latestVersion, homepage: match.homepage, token: match.token, checkedAt: Date().timeIntervalSince1970)
             memoryCache[key] = entry
@@ -255,23 +264,20 @@ public actor CaskVersionChecker {
     }
 
     // MARK: - Token 网络请求（5s 超时）
-    private func fetchToken(_ token: String, localAppName: String) async -> CaskMatch? {
+    private func fetchToken(_ token: String, localAppName: String) async throws -> CaskMatch? {
         guard !token.isEmpty else { return nil }
         guard let url = URL(string: "https://formulae.brew.sh/api/cask/\(token).json") else { return nil }
         var request = URLRequest(url: url)
         request.timeoutInterval = 5
         request.setValue("MacsoftX/1.0", forHTTPHeaderField: "User-Agent")
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 5
-        config.timeoutIntervalForResource = 5
-        let session = URLSession(configuration: config)
-        do {
-            let (data, response) = try await session.data(for: request)
-            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return nil }
-            return CaskJSONParser.parse(data: data, localAppName: localAppName, token: token)
-        } catch {
-            return nil
-        }
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        if http.statusCode == 404 { return nil }
+        guard (200...299).contains(http.statusCode) else { throw URLError(.badServerResponse) }
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let version = json["version"] as? String, !version.trimmingCharacters(in: .whitespaces).isEmpty,
+              json["artifacts"] is [[String: Any]] else { throw ProviderError.parsingFailed(token) }
+        return CaskJSONParser.parse(data: data, localAppName: localAppName, token: token)
     }
 
     // MARK: - 安全护栏：路径校验（仅 /Applications 与 ~/Applications）

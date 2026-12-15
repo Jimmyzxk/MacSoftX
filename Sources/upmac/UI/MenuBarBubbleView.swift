@@ -22,7 +22,7 @@ public struct MenuBarBubbleView: View {
             return "本次扫描未完成"
         }
         if appState.remainingCount == 0 {
-            return "已是最新"
+            return appState.canShowLatest ? "已是最新" : "尚未完成扫描"
         }
         return "\(appState.remainingCount) 项待更新"
     }
@@ -93,6 +93,8 @@ public struct MenuBarBubbleView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, DesignSystem.Spacing.m)
+                } else if !appState.canShowLatest {
+                    ProgressView().controlSize(.small)
                 } else {
                     // docs/09 §5：绿勾与顶栏「已是最新 / 上次扫描」不重复堆叠文字
                     VStack(spacing: DesignSystem.Spacing.s) {
@@ -179,7 +181,6 @@ public struct MenuBarBubbleView: View {
         .frame(width: 348)
         .alert("有更新正在进行", isPresented: $appState.pendingQuitConfirmation) {
             Button("仍然退出", role: .destructive) {
-                ShellRunner.terminateAllActive()
                 NSApplication.shared.terminate(nil)
             }
             Button("取消", role: .cancel) {}

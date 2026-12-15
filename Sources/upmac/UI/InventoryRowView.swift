@@ -191,8 +191,7 @@ public struct InventoryRowView: View {
             if item.status == .unmanaged, let state = appState {
                 Menu {
                     Button("跳过本次") {
-                        let pseudo = UpdateItem(providerId: item.sourceId, name: item.name, currentVersion: item.version, kind: .app, externalId: item.path)
-                        state.skipOnce(item: pseudo)
+                        state.skipOnce(item: item.ruleItem)
                     }
                     Button("稍后 7 天") {
                         state.ignore(inventoryItem: item, scope: .until, durationDays: 7)

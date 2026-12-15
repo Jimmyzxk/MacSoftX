@@ -41,10 +41,11 @@ public enum ShellRunner {
         process.standardOutput = stdoutPipe
         process.standardError = stderrPipe
         do {
-            try process.run()
+            try start(process)
         } catch {
             return nil
         }
+        defer { deregisterPid(process.processIdentifier) }
         // 超时等待：轮询 wait 避免永久阻塞
         let deadline = Date().addingTimeInterval(timeout)
         while process.isRunning {
@@ -73,36 +74,36 @@ public enum ShellRunner {
     private static let activeLock = NSLock()
     private static var activePids: Set<Int32> = []
 
-    private static func registerPid(_ pid: Int32) {
-        guard pid > 0 else { return }
-        activeLock.lock()
-        activePids.insert(pid)
-        activeLock.unlock()
+    private static var shuttingDown = false
+
+    private static func start(_ process: Process) throws {
+        try activeLock.withLock {
+            guard !shuttingDown else { throw CancellationError() }
+            try process.run()
+            activePids.insert(process.processIdentifier)
+        }
     }
 
     private static func deregisterPid(_ pid: Int32) {
-        guard pid > 0 else { return }
-        activeLock.lock()
-        activePids.remove(pid)
-        activeLock.unlock()
+        _ = activeLock.withLock { activePids.remove(pid) }
     }
 
-    /// 退出时终止所有活跃子进程（SIGTERM → 0.5s 后 SIGKILL 兜底）
-    public static func terminateAllActive() {
-        activeLock.lock()
-        let pids = activePids
-        activeLock.unlock()
-        for pid in pids {
-            // 发送 SIGTERM 到单进程
-            kill(pid, SIGTERM)
+    /// 仅对当前仍登记的任务发信号，最多等待一秒，让 AppKit 延迟退出。
+    public static func terminateAllActive() async {
+        activeLock.withLock {
+            shuttingDown = true
+            for pid in activePids { kill(pid, SIGTERM) }
         }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) {
-            activeLock.lock()
-            let remaining = activePids
-            activeLock.unlock()
-            for pid in remaining {
-                kill(pid, SIGKILL)
-            }
+        let deadline = ContinuousClock.now + .milliseconds(500)
+        while ContinuousClock.now < deadline && !activeLock.withLock({ activePids.isEmpty }) {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        activeLock.withLock {
+            for pid in activePids { kill(pid, SIGKILL) }
+        }
+        let limit = deadline + .milliseconds(500)
+        while ContinuousClock.now < limit && !activeLock.withLock({ activePids.isEmpty }) {
+            try? await Task.sleep(for: .milliseconds(10))
         }
     }
 
@@ -244,18 +245,17 @@ public enum ShellRunner {
                             }
                         }
 
-                        try runner.process.run()
-                        registerPid(runner.process.processIdentifier)
+                        pipeGroup.enter()
+                        pipeGroup.enter()
+                        try start(runner.process)
                         try? runner.stdoutPipe.fileHandleForWriting.close()
                         try? runner.stderrPipe.fileHandleForWriting.close()
 
-                        pipeGroup.enter()
                         DispatchQueue.global().async {
                             stdoutBox.value = runner.stdoutPipe.fileHandleForReading.readDataToEndOfFile()
                             pipeGroup.leave()
                         }
 
-                        pipeGroup.enter()
                         DispatchQueue.global().async {
                             stderrBox.value = runner.stderrPipe.fileHandleForReading.readDataToEndOfFile()
                             pipeGroup.leave()
@@ -285,19 +285,15 @@ public enum ShellRunner {
             // 3. 等待首个完成任务
             do {
                 guard let first = try await group.next() else {
-                    deregisterPid(runner.process.processIdentifier)
                     throw ProviderError.timedOut
                 }
                 guard !runner.didTimeout else {
-                    deregisterPid(runner.process.processIdentifier)
                     throw ProviderError.timedOut
                 }
                 group.cancelAll()
-                deregisterPid(runner.process.processIdentifier)
                 return first
             } catch {
                 runner.terminate()
-                deregisterPid(runner.process.processIdentifier)
                 group.cancelAll()
                 throw error
             }

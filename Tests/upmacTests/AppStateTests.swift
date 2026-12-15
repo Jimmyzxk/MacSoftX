@@ -101,7 +101,7 @@ final class AppStateTests: XCTestCase {
 
         let result = await appState.update(item)
         XCTAssertFalse(result.ok)
-        XCTAssertEqual(appState.updateStatuses[item.id], .failure(message: "Provider not found for id: nonexistent"))
+        XCTAssertEqual(appState.updateStatuses[item.id], .failure(message: "未找到对应的更新来源"))
     }
 
     // MARK: - 迭代 1.5 新增功能测试

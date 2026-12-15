@@ -37,6 +37,9 @@ public final class AppearanceManager: ObservableObject {
         }
     }
 
+    @Published private(set) var saveError: String?
+    private var loading = false
+
     private init() {
         load()
     }
@@ -48,15 +51,22 @@ public final class AppearanceManager: ObservableObject {
               let appAppearance = AppAppearance(rawValue: appearanceRaw) else {
             return
         }
+        loading = true
         self.appearance = appAppearance
+        loading = false
     }
 
     private func persist() {
+        guard !loading else { return }
         let current = appearance
-        StateStore.update { dict in
+        let result = StateStore.update { dict in
             var settingsDict = (dict["settings"] as? [String: Any]) ?? [:]
             settingsDict["appearance"] = current.rawValue
             dict["settings"] = settingsDict
+        }
+        switch result {
+        case .success: saveError = nil
+        case .failure(let error): saveError = "外观仅本次生效：" + error.localizedDescription
         }
     }
 }

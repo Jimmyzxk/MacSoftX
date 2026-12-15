@@ -16,6 +16,9 @@ public struct SettingsView: View {
 
     public var body: some View {
         Form {
+            if let error = appState.persistenceError ?? appearanceManager.saveError {
+                Text(error).foregroundStyle(DesignSystem.Colors.error)
+            }
             // MARK: - 1. 外观模式
             Section {
                 VStack(alignment: .leading, spacing: DesignSystem.Spacing.s) {

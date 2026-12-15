@@ -28,9 +28,21 @@ public struct UpdateItem: Identifiable, Codable, Sendable, Equatable {
     public let isSystemComponent: Bool
     public let infoURL: String?
     public let caskToken: String?
+    public let bundleId: String?
+
+    var targetVersion: String { latestVersion ?? currentVersion }
+    var takesOverWithBrew: Bool { providerId == "apps" && caskToken?.isEmpty == false }
+    var progressMessage: String {
+        if takesOverWithBrew { return "通过 Homebrew 下载中，完成后由 Homebrew 接管后续更新" }
+        return "正在通过 \(EcosystemTheme.displayName(for: providerId)) 执行更新…"
+    }
 
     public var id: String {
-        "\(providerId):\(name)"
+        switch providerId {
+        case "apps", "mas": return "\(providerId):\(externalId ?? name)"
+        case "brew": return "brew:\(kind.rawValue):\(caskToken ?? name)"
+        default: return "\(providerId):\(name)"
+        }
     }
 
     public init(
@@ -44,7 +56,8 @@ public struct UpdateItem: Identifiable, Codable, Sendable, Equatable {
         externalId: String? = nil,
         isSystemComponent: Bool = false,
         infoURL: String? = nil,
-        caskToken: String? = nil
+        caskToken: String? = nil,
+        bundleId: String? = nil
     ) {
         self.providerId = providerId
         self.name = name
@@ -57,10 +70,11 @@ public struct UpdateItem: Identifiable, Codable, Sendable, Equatable {
         self.isSystemComponent = isSystemComponent
         self.infoURL = infoURL
         self.caskToken = caskToken
+        self.bundleId = bundleId
     }
 
     enum CodingKeys: String, CodingKey {
-        case providerId, name, currentVersion, latestVersion, kind, needsSudo, requiresLogin, externalId, isSystemComponent, infoURL, caskToken
+        case providerId, name, currentVersion, latestVersion, kind, needsSudo, requiresLogin, externalId, isSystemComponent, infoURL, caskToken, bundleId
     }
 
     public init(from decoder: Decoder) throws {
@@ -75,6 +89,7 @@ public struct UpdateItem: Identifiable, Codable, Sendable, Equatable {
         externalId = try container.decodeIfPresent(String.self, forKey: .externalId)
         isSystemComponent = try container.decodeIfPresent(Bool.self, forKey: .isSystemComponent) ?? false
         infoURL = try container.decodeIfPresent(String.self, forKey: .infoURL)
+        bundleId = try container.decodeIfPresent(String.self, forKey: .bundleId)
         caskToken = try container.decodeIfPresent(String.self, forKey: .caskToken)
     }
 }
@@ -137,11 +152,19 @@ public struct UpdateResult: Codable, Sendable, Equatable {
     public let newVersion: String?
     public let message: String?
     public let autoUpdated: Bool?
+    public let debugDescription: String?
 
-    public init(ok: Bool, newVersion: String? = nil, message: String? = nil, autoUpdated: Bool? = nil) {
+    static func commandFailure(_ detail: String) -> UpdateResult {
+        let message = detail.lowercased().contains("permission denied")
+            ? "权限不足，请检查安装目录权限后重试" : "更新失败，请检查网络和工具配置后重试"
+        return UpdateResult(ok: false, message: message, debugDescription: detail)
+    }
+
+    public init(ok: Bool, newVersion: String? = nil, message: String? = nil, autoUpdated: Bool? = nil, debugDescription: String? = nil) {
         self.ok = ok
         self.newVersion = newVersion
         self.message = message
         self.autoUpdated = autoUpdated
+        self.debugDescription = debugDescription
     }
 }

@@ -55,10 +55,10 @@ public enum CaskInstaller {
                     message: "更新超时（已等待 \(Int(caskTimeout / 60)) 分钟）。该应用的安装程序可能需要手动交互，请改为从官网或应用内更新。"
                 )
             default:
-                return UpdateResult(ok: false, newVersion: nil, message: error.localizedDescription)
+                return .commandFailure(error.localizedDescription)
             }
         } catch {
-            return UpdateResult(ok: false, newVersion: nil, message: error.localizedDescription)
+            return .commandFailure(error.localizedDescription)
         }
 
         if result.exitCode == 0 {
@@ -80,7 +80,7 @@ public enum CaskInstaller {
                 )
             }
             let tail = BrewProvider.extractTail(errorText, maxLines: 6) ?? "brew 返回退出码 \(result.exitCode)"
-            return UpdateResult(ok: false, newVersion: nil, message: "更新失败：\(tail)")
+            return .commandFailure(tail)
         }
     }
 }

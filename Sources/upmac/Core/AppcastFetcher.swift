@@ -162,6 +162,7 @@ public final class AppcastParser: NSObject, XMLParserDelegate, @unchecked Sendab
 
 /// Appcast 抓取服务
 public enum AppcastFetcher {
+    private static let session = URLSession(configuration: .ephemeral)
 
     /// 抓取指定 feed URL（5秒超时）
     ///
@@ -187,14 +188,10 @@ public enum AppcastFetcher {
         request.timeoutInterval = timeout
         request.setValue("UpMac/1.0", forHTTPHeaderField: "User-Agent")
 
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = timeout
-        configuration.timeoutIntervalForResource = timeout
-        let session = URLSession(configuration: configuration)
 
         let (responseData, response) = try await session.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse, (200...299).contains(httpResponse.statusCode) else {
-            return nil
+            throw URLError(.badServerResponse)
         }
         data = responseData
 

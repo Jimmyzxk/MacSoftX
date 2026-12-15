@@ -271,7 +271,6 @@ public struct CockpitView: View {
         }
         .alert("有更新正在进行", isPresented: $appState.pendingQuitConfirmation) {
             Button("仍然退出", role: .destructive) {
-                ShellRunner.terminateAllActive()
                 NSApplication.shared.terminate(nil)
             }
             Button("取消", role: .cancel) {}

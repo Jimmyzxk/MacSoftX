@@ -17,9 +17,19 @@ public final class AppState: NSObject, ObservableObject, UNUserNotificationCente
         case inventory(item: InventoryItem)
     }
 
-    @Published public var items: [UpdateItem] = []
+    public enum ScanState: Equatable { case notScanned, scanning, partial, complete, failed }
+    @Published public private(set) var scanState: ScanState = .notScanned
+    @Published var errorBannerDismissed = false
+    @Published var persistenceError: String?
+    @Published public var items: [UpdateItem] = [] {
+        didSet { for item in items { resetStaleStatus(item) } }
+    }
     @Published public var lastErrors: [String: String] = [:]
-    @Published public var isLoading: Bool = false
+    public var isLoading: Bool { scanState == .scanning }
+    var canShowLatest: Bool { scanState == .complete && lastErrors.isEmpty && remainingCount == 0 }
+    private var targets: [String: String] = [:]
+    private var reserved = Set<String>()
+    private(set) var isQuitting = false
     @Published public var scanningProviders: Set<String> = []
     @Published public var updateStatuses: [String: ItemUpdateStatus] = [:]
     @Published public var updateStartedAt: [String: Date] = [:]
@@ -35,7 +45,6 @@ public final class AppState: NSObject, ObservableObject, UNUserNotificationCente
     private var skippedOnce: Set<String> = []
     private var scanTimer: Timer?
     private var scanTask: Task<Void, Never>?
-    private var caskRefreshTask: Task<Void, Never>?
     private let lastNotifiedKey = "upmac.lastNotifiedIds"
     private var lastNotifiedAt: Date?
     public let providers: [any UpdateProvider]
@@ -49,7 +58,8 @@ public final class AppState: NSObject, ObservableObject, UNUserNotificationCente
         NpmProvider(),
         GemProvider(),
         UvProvider()
-    ]) {
+    ], statePath: String = AppScanService.defaultStatePath) {
+        self.statePath = statePath
         self.providers = providers
         super.init()
         loadIgnoreRules()
@@ -58,25 +68,17 @@ public final class AppState: NSObject, ObservableObject, UNUserNotificationCente
             UNUserNotificationCenter.current().delegate = self
             refreshNotificationAuthStatus()
             scheduleScanTimer()
-            NotificationCenter.default.addObserver(
-                forName: NSApplication.willTerminateNotification,
-                object: nil,
-                queue: .main
-            ) { _ in
-                ShellRunner.terminateAllActive()
-            }
+            QuitDelegate.state = self
         }
-        Task {
-            await reloadAll()
-        }
+        if !isRunningTests { Task { await reloadAll() } }
     }
 
     // MARK: - Persistence: ignoreRules & settings
 
-    private var statePath: String { AppScanService.defaultStatePath }
+    private let statePath: String
 
     private func loadIgnoreRules() {
-        let json = StateStore.read()
+        let json = StateStore.read(at: statePath)
         guard let arr = json["ignoreRules"] as? [[String: Any]] else {
             ignoreRules = []
             return
@@ -85,36 +87,44 @@ public final class AppState: NSObject, ObservableObject, UNUserNotificationCente
         decoder.dateDecodingStrategy = .iso8601
         if let d = try? JSONSerialization.data(withJSONObject: arr),
            let decoded = try? decoder.decode([IgnoreRule].self, from: d) {
-            ignoreRules = IgnoreRuleFilter.cleaned(rules: decoded)
+            ignoreRules = IgnoreRuleFilter.cleaned(rules: decoded.map(\.migrated))
         } else {
             ignoreRules = []
         }
     }
 
-    private func persistIgnoreRules() {
-        let rules = ignoreRules
-        StateStore.update { dict in
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .iso8601
-            if let data = try? encoder.encode(rules),
-               let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
-                dict["ignoreRules"] = arr
-            }
+    @discardableResult
+    private func save(_ mutate: (inout [String: Any]) throws -> Void) -> Bool {
+        switch StateStore.update(at: statePath, mutate) {
+        case .success: persistenceError = nil; return true
+        case .failure(let error): persistenceError = "设置保存失败：" + error.localizedDescription; return false
         }
     }
 
+    @discardableResult
+    private func persistIgnoreRules() -> Bool {
+        let rules = ignoreRules
+        let saved = save { dict in
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            dict["ignoreRules"] = try JSONSerialization.jsonObject(with: encoder.encode(rules))
+        }
+        if !saved { loadIgnoreRules() }
+        return saved
+    }
+
     private func loadSettings() {
-        let json = StateStore.read()
+        let json = StateStore.read(at: statePath)
         guard let settings = json["settings"] as? [String: Any] else { return }
         if let v = settings["notificationsEnabled"] as? Bool { notificationsEnabled = v }
         if let v = settings["scanIntervalMinutes"] as? Int { scanIntervalMinutes = v }
         else if let v = settings["scanIntervalMinutes"] as? Double { scanIntervalMinutes = Int(v) }
     }
 
-    private func persistSettings() {
+    private func persistSettings() -> Bool {
         let notifEnabled = notificationsEnabled
         let interval = scanIntervalMinutes
-        StateStore.update { dict in
+        return save { dict in
             var settings = (dict["settings"] as? [String: Any]) ?? [:]
             settings["notificationsEnabled"] = notifEnabled
             settings["scanIntervalMinutes"] = interval
@@ -125,26 +135,17 @@ public final class AppState: NSObject, ObservableObject, UNUserNotificationCente
     // MARK: - Ignore API
 
     public func ignore(item: UpdateItem, scope: IgnoreScope, durationDays: Int = 7) {
-        let rule: IgnoreRule
-        switch scope {
-        case .forever:
-            rule = IgnoreRule(providerId: item.providerId, name: item.name, scope: .forever, until: nil, createdAt: Date())
-        case .until:
-            let until = Calendar.current.date(byAdding: .day, value: durationDays, to: Date())
-            rule = IgnoreRule(providerId: item.providerId, name: item.name, scope: .until, until: until, createdAt: Date())
-        }
-        // 去重
-        ignoreRules.removeAll { $0.providerId == rule.providerId && $0.name == rule.name }
+        let until = scope == .until ? Calendar.current.date(byAdding: .day, value: durationDays, to: Date()) : nil
+        let rule = IgnoreRule(item: item, scope: scope, until: until)
+        ignoreRules.removeAll { $0.matches(item: item) }
         ignoreRules.append(rule)
-        persistIgnoreRules()
+        guard persistIgnoreRules() else { return }
         // 立即过滤当前 items
         items.removeAll { rule.matches(item: $0) }
     }
 
     public func ignore(inventoryItem: InventoryItem, scope: IgnoreScope, durationDays: Int = 7) {
-        // 将 Inventory 转为伪 UpdateItem 用于规则匹配（providerId 用 sourceId）
-        let pseudo = UpdateItem(providerId: inventoryItem.sourceId, name: inventoryItem.name, currentVersion: inventoryItem.version, kind: .app)
-        ignore(item: pseudo, scope: scope, durationDays: durationDays)
+        ignore(item: inventoryItem.ruleItem, scope: scope, durationDays: durationDays)
     }
 
     public func restore(rule: IgnoreRule) {
@@ -175,120 +176,94 @@ public final class AppState: NSObject, ObservableObject, UNUserNotificationCente
     // MARK: - Reload
 
     public func reloadAll() async {
-        if let existing = scanTask, !existing.isCancelled {
-            return
-        }
-        let task = Task { @MainActor [weak self] in
-            guard let self else { return }
-            self.isLoading = true
-            // 渐进式：初始化扫描中集合（dispatch 时全量插入）
-            self.scanningProviders = Set(self.providers.map { $0.id })
+        guard !isQuitting else { return }
+        if let scanTask { await scanTask.value; return }
+        skippedOnce.removeAll()
+        scanState = .scanning
+        errorBannerDismissed = false
+        lastErrors = [:]
+        scanningProviders = Set(providers.map(\.id))
+        let task = Task { @MainActor in
             defer {
-                self.isLoading = false
-                self.lastScanDate = Date()
-                self.scanTask = nil
-                self.scanningProviders.removeAll()
+                lastScanDate = Date()
+                scanTask = nil
+                scanningProviders.removeAll()
             }
-
-            // 清理过期规则
-            self.filterAndClean()
-
-            var newErrors: [String: String] = [:]
+            filterAndClean()
             var allItems: [UpdateItem] = []
-            let pendingSkipped = self.skippedOnce
-
-            // 快速段：本地数据秒出（Cask 网络跳过）— 渐进式合并
-            await withTaskGroup(of: (providerId: String, items: [UpdateItem], error: String?).self) { group in
-                for provider in self.providers {
-                    group.addTask {
-                        if let appProv = provider as? AppUpdateProvider {
-                            do {
-                                let fetched = try await appProv.fetchOutdatedWithoutCask()
-                                return (provider.id, fetched, nil)
-                            } catch {
-                                return (provider.id, [], error.localizedDescription)
-                            }
-                        }
-                        guard await provider.isAvailable() else {
-                            return (provider.id, [], nil)
-                        }
-                        do {
-                            let fetched = try await provider.fetchOutdated()
-                            return (provider.id, fetched, nil)
-                        } catch {
-                            return (provider.id, [], error.localizedDescription)
-                        }
-                    }
+            var succeeded = false
+            await withTaskGroup(of: ScanReport.ProviderReport.self) { group in
+                for provider in providers {
+                    group.addTask { await ScanMode.query(provider, includeCask: false) }
                 }
-
                 for await result in group {
-                    // group 每返回一个结果即移除对应源（扫描进行中集合维护）
-                    self.scanningProviders.remove(result.providerId)
-                    if let err = result.error {
-                        newErrors[result.providerId] = err
-                    } else {
-                        allItems.append(contentsOf: result.items)
-                    }
-                    // 渐进式：每收到一个 provider 结果就立即合并进 items（先到先显示）
-                    // 用 pendingSkipped 过滤 + 排序逻辑保持
-                    let filtered = IgnoreRuleFilter.filterIgnored(items: allItems, rules: self.ignoreRules, skippedOnce: pendingSkipped)
-                    self.items = filtered.sorted { ($0.providerId, $0.name) < ($1.providerId, $1.name) }
-                    self.lastErrors = newErrors
+                    guard !isQuitting else { group.cancelAll(); return }
+                    scanningProviders.remove(result.providerId)
+                    if let error = result.error { lastErrors[result.providerId] = error }
+                    if result.isAvailable && (result.error == nil || !result.items.isEmpty) { succeeded = true }
+                    allItems += result.items
+                    publish(allItems)
                 }
             }
-
-            // 跳过本次仅生效一次，清空
-            self.skippedOnce.removeAll()
-
-            self.lastErrors = newErrors
-            // 确保最终 items 为已过滤排序后的完整结果（与渐进式最后一次一致，双保险）
-            let finalFiltered = IgnoreRuleFilter.filterIgnored(items: allItems, rules: self.ignoreRules, skippedOnce: pendingSkipped)
-            self.items = finalFiltered.sorted { ($0.providerId, $0.name) < ($1.providerId, $1.name) }
-            self.maybeNotify()
-            // 慢速段：Cask 网络后台补齐
-            Task { await self.refreshCaskUpdates() }
+            guard !isQuitting else { return }
+            if let apps = providers.first(where: { $0 is AppUpdateProvider }) as? AppUpdateProvider {
+                scanningProviders.insert(apps.id)
+                let report = await apps.caskReport()
+                if let error = report.error { lastErrors["cask"] = error }
+                allItems += report.items
+            }
+            guard !isQuitting else { return }
+            publish(allItems)
+            if !succeeded && lastErrors.isEmpty { lastErrors["scan"] = "没有可用的扫描来源" }
+            scanState = lastErrors.isEmpty ? .complete : (succeeded || !allItems.isEmpty ? .partial : .failed)
+            maybeNotify()
         }
         scanTask = task
         await task.value
     }
 
-    /// 后台刷新 Cask 可更新项并增量合并（过滤忽略）
-    public func refreshCaskUpdates() async {
-        if let existing = caskRefreshTask, !existing.isCancelled {
-            return
-        }
-        let task = Task { @MainActor [weak self] in
-            guard let self else { return }
-            defer { self.caskRefreshTask = nil }
-            guard let appProv = self.providers.first(where: { $0 is AppUpdateProvider }) as? AppUpdateProvider else { return }
-            guard let caskItemsRaw = try? await appProv.fetchCaskUpdates(), !caskItemsRaw.isEmpty else { return }
-            let caskItems = IgnoreRuleFilter.filterIgnored(items: caskItemsRaw, rules: self.ignoreRules, skippedOnce: self.skippedOnce)
-            guard !caskItems.isEmpty else { return }
-            var current = self.items
-            current.removeAll { $0.providerId == "apps" && $0.caskToken != nil }
-            let existingIds = Set(current.map { $0.id })
-            let newItems = caskItems.filter { !existingIds.contains($0.id) }
-            // 再过滤一次（双保险）
-            let filteredNew = IgnoreRuleFilter.filterIgnored(items: newItems, rules: self.ignoreRules, skippedOnce: Set())
-            current.append(contentsOf: filteredNew)
-            self.items = current.sorted { ($0.providerId, $0.name) < ($1.providerId, $1.name) }
-            self.maybeNotify()
-        }
-        caskRefreshTask = task
-        await task.value
+    private func publish(_ candidates: [UpdateItem]) {
+        var seen = Set<String>()
+        items = IgnoreRuleFilter.filterIgnored(items: candidates, rules: ignoreRules, skippedOnce: skippedOnce)
+            .filter { seen.insert($0.id).inserted }
+            .sorted { ($0.providerId, $0.name, $0.id) < ($1.providerId, $1.name, $1.id) }
+    }
+
+    private func resetStaleStatus(_ item: UpdateItem) {
+        guard let version = targets[item.id], version != item.targetVersion,
+              updateStatuses[item.id] != .updating else { return }
+        updateStatuses[item.id] = nil
+        targets[item.id] = nil
     }
 
     @discardableResult
     public func update(_ item: UpdateItem) async -> UpdateResult {
+        guard !reserved.contains(item.id), !isUpdatingAll, !updateStatuses.values.contains(.updating) else {
+            return UpdateResult(ok: false, message: "更新已在进行中")
+        }
+        return await execute(item)
+    }
+
+    private func execute(_ item: UpdateItem) async -> UpdateResult {
+        guard !isQuitting else { return UpdateResult(ok: false, message: "正在退出") }
+        if let current = items.first(where: { $0.id == item.id }), current != item {
+            return UpdateResult(ok: false, message: "更新信息已变化，请重新选择")
+        }
+        resetStaleStatus(item)
+        switch updateStatuses[item.id] {
+        case .success, .handoff, .updating: return UpdateResult(ok: false, message: "此版本已处理或正在更新")
+        default: break
+        }
+        targets[item.id] = item.targetVersion
+        defer {
+            updateStartedAt[item.id] = nil
+            if let current = items.first(where: { $0.id == item.id }) { resetStaleStatus(current) }
+        }
         guard let provider = providers.first(where: { $0.id == item.providerId }) else {
-            let msg = "Provider not found for id: \(item.providerId)"
+            let msg = "未找到对应的更新来源"
             updateStatuses[item.id] = .failure(message: msg)
             return UpdateResult(ok: false, newVersion: nil, message: msg)
         }
-        if case .updating = updateStatuses[item.id] {
-            return UpdateResult(ok: false, newVersion: nil, message: "更新已在进行中")
-        }
-
         updateStatuses[item.id] = .updating
         updateStartedAt[item.id] = Date()
         do {
@@ -300,7 +275,7 @@ public final class AppState: NSObject, ObservableObject, UNUserNotificationCente
                     updateStatuses[item.id] = .success(newVersion: result.newVersion ?? item.latestVersion)
                 }
             } else {
-                updateStatuses[item.id] = .failure(message: result.message ?? "Update failed")
+                updateStatuses[item.id] = .failure(message: result.message ?? "更新失败，请重试")
             }
             return result
         } catch {
@@ -312,15 +287,16 @@ public final class AppState: NSObject, ObservableObject, UNUserNotificationCente
 
     @discardableResult
     public func updateAll() async -> [String: UpdateResult] {
-        guard !isUpdatingAll else { return [:] }
+        guard !isQuitting, !isUpdatingAll, !updateStatuses.values.contains(.updating) else { return [:] }
         isUpdatingAll = true
         defer {
+            reserved.removeAll()
             isUpdatingAll = false
             updateAllProgress = nil
         }
 
         var results: [String: UpdateResult] = [:]
-        let updatableItems = items.filter { item in
+        let updatableItems = pendingItems.filter { item in
             guard !item.needsSudo, !item.requiresLogin, !item.isSystemComponent else { return false }
             if case .success = updateStatuses[item.id] { return false }
             if case .handoff = updateStatuses[item.id] { return false }
@@ -330,11 +306,14 @@ public final class AppState: NSObject, ObservableObject, UNUserNotificationCente
             }
             return true
         }
+        reserved = Set(updatableItems.map(\.id))
         let total = updatableItems.count
         updateAllProgress = total > 0 ? (current: 0, total: total, currentItemName: "") : nil
         for (idx, item) in updatableItems.enumerated() {
             updateAllProgress = (current: idx + 1, total: total, currentItemName: item.name)
-            let res = await update(item)
+            guard !isQuitting, !Task.isCancelled else { break }
+            guard reserved.remove(item.id) != nil, pendingItems.contains(item) else { continue }
+            let res = await execute(item)
             results[item.id] = res
         }
         return results
@@ -405,12 +384,14 @@ public final class AppState: NSObject, ObservableObject, UNUserNotificationCente
         return v
     }
 
+    var notificationIDs: Set<String> { Set(pendingItems.map(\.id)) }
+
     private func maybeNotify() {
         guard !isRunningTests else { return }
         guard notificationsEnabled else { return }
         let currentPending = pendingItems
         guard !currentPending.isEmpty else { return }
-        let currentIds = Set(currentPending.map { $0.id })
+        let currentIds = notificationIDs
         let previous: Set<String>? = {
             guard let data = UserDefaults.standard.data(forKey: lastNotifiedKey),
                   let arr = try? JSONDecoder().decode(Set<String>.self, from: data) else { return nil }
@@ -479,17 +460,25 @@ public final class AppState: NSObject, ObservableObject, UNUserNotificationCente
         completionHandler([.banner, .sound])
     }
 
+    func stopScheduling() {
+        isQuitting = true
+        scanTimer?.invalidate()
+        scanTask?.cancel()
+    }
+
     // MARK: - 定时扫描
 
     public func updateScanInterval(minutes: Int) {
+        let previous = scanIntervalMinutes
         scanIntervalMinutes = minutes
-        persistSettings()
+        guard persistSettings() else { scanIntervalMinutes = previous; return }
         scheduleScanTimer()
     }
 
     public func updateNotificationsEnabled(_ enabled: Bool) {
+        let previous = notificationsEnabled
         notificationsEnabled = enabled
-        persistSettings()
+        guard persistSettings() else { notificationsEnabled = previous; return }
         if enabled {
             requestNotificationPermission()
         }
@@ -517,7 +506,6 @@ public func requestQuit(appState: AppState) {
     if appState.isUpdatingAll || appState.updateStatuses.values.contains(where: { if case .updating = $0 { return true }; return false }) {
         appState.pendingQuitConfirmation = true
     } else {
-        ShellRunner.terminateAllActive()
         NSApplication.shared.terminate(nil)
     }
 }
@@ -614,7 +602,26 @@ struct UpMacMain {
     }
 }
 
+@MainActor
+final class QuitDelegate: NSObject, NSApplicationDelegate {
+    static weak var state: AppState?
+    private var cleaningUp = false
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if !cleaningUp {
+            cleaningUp = true
+            Self.state?.stopScheduling()
+            Task {
+                await ShellRunner.terminateAllActive()
+                sender.reply(toApplicationShouldTerminate: true)
+            }
+        }
+        return .terminateLater
+    }
+}
+
 struct upmacApp: App {
+    @NSApplicationDelegateAdaptor(QuitDelegate.self) private var delegate
     @StateObject private var appState = AppState()
     @ObservedObject private var appearanceManager = AppearanceManager.shared
     @Environment(\.openWindow) private var openWindow

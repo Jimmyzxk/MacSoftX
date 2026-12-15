@@ -3,6 +3,48 @@ import XCTest
 
 final class ShellRunnerTests: XCTestCase {
     // 1. /bin/echo 输出断言
+    func testFastExitDrainsBothPipes() async throws {
+        for _ in 0..<15 {
+            let result = try await ShellRunner.run("/bin/sh", arguments: ["-c", "printf out; printf err >&2"])
+            XCTAssertEqual(result.stdout, "out")
+            XCTAssertEqual(result.stderr, "err")
+        }
+    }
+
+    func testShutdownWaitsForStubbornChildAndRejectsNewWork() async throws {
+        var env = ProcessInfo.processInfo.environment
+        guard env["UPMAC_SHUTDOWN_TEST"] == "yes" else {
+            // 退出状态不可逆，在独立测试进程中执行，避免影响其他测试。
+            let child = Process()
+            child.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+            child.arguments = ["xctest", "-XCTest", "upmacTests.ShellRunnerTests/testShutdownWaitsForStubbornChildAndRejectsNewWork", Bundle(for: Self.self).bundlePath]
+            env["UPMAC_SHUTDOWN_TEST"] = "yes"
+            child.environment = env
+            try child.run()
+            child.waitUntilExit()
+            XCTAssertEqual(child.terminationStatus, 0)
+            return
+        }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let run = Task {
+            try await ShellRunner.run("/bin/sh", arguments: ["-c", "trap '' TERM; echo $$ > \"$1\"; exec /bin/sleep 10", "sh", file.path], timeout: 12)
+        }
+        let limit = ContinuousClock.now + .seconds(7)
+        while !FileManager.default.fileExists(atPath: file.path), ContinuousClock.now < limit {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let pid = try XCTUnwrap(Int32(try String(contentsOf: file, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
+        let start = ContinuousClock.now
+        await ShellRunner.terminateAllActive()
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(2))
+        XCTAssertEqual(kill(pid, 0), -1)
+        let result = try await run.value
+        XCTAssertNotEqual(result.exitCode, 0)
+        do { _ = try await ShellRunner.run("/bin/echo", arguments: ["should not run"]); XCTFail() }
+        catch is CancellationError { }
+    }
+
     func testEchoOutput() async throws {
         let result = try await ShellRunner.run("/bin/echo", arguments: ["hello", "world"], timeout: 5)
         XCTAssertEqual(result.exitCode, 0)

@@ -149,10 +149,10 @@ public final class UvProvider: UpdateProvider, @unchecked Sendable {
             case .managerMissing, .timedOut:
                 throw error
             default:
-                return UpdateResult(ok: false, newVersion: nil, message: error.localizedDescription)
+                return .commandFailure(error.localizedDescription)
             }
         } catch {
-            return UpdateResult(ok: false, newVersion: nil, message: error.localizedDescription)
+            return .commandFailure(error.localizedDescription)
         }
 
         let tailStderr = BrewProvider.extractTail(shellResult.stderr, maxLines: 5)
@@ -161,7 +161,7 @@ public final class UvProvider: UpdateProvider, @unchecked Sendable {
         } else {
             let errorText = shellResult.stderr.isEmpty ? shellResult.stdout : shellResult.stderr
             let message = BrewProvider.extractTail(errorText, maxLines: 5) ?? "Exit code \(shellResult.exitCode)"
-            return UpdateResult(ok: false, newVersion: nil, message: message)
+            return .commandFailure(message)
         }
     }
 }

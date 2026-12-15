@@ -111,7 +111,7 @@ public struct ScanListView: View {
             }
 
             // MARK: - 错误细横幅（内容区顶部通栏细带，扫描中的源不显示错误）
-            if !visibleErrors.isEmpty {
+            if !appState.errorBannerDismissed && !visibleErrors.isEmpty {
                 errorBanner
             }
 
@@ -138,8 +138,10 @@ public struct ScanListView: View {
                 // 状态诚实性：全源失败 ≠ 全部最新。errors 非空时显示失败态而非绿色勾。
                 if !appState.lastErrors.isEmpty {
                     allSourcesFailedState
-                } else {
+                } else if appState.canShowLatest {
                     compactCelebrationState
+                } else {
+                    Text("尚未完成扫描")
                 }
             } else if filteredItems.isEmpty {
                 searchEmptyState
@@ -279,7 +281,7 @@ public struct ScanListView: View {
 
         // ProviderError 的 errorDescription 已经是面向用户的中文文案（见 UpdateProvider.swift），
         // 这里只补来源名，不能再套一层英文关键词翻译——否则中文文案匹配不上，会被降级成泛化兜底。
-        for known in ["超时", "解析返回结果失败", "未找到", "管理员权限", "登录凭据"] where raw.contains(known) {
+        for known in ["抓取失败", "解析失败", "工具执行失败", "不支持此命令", "超时", "解析返回结果失败", "未找到", "管理员权限", "登录凭据"] where raw.contains(known) {
             return "\(name)：\(raw)"
         }
 
@@ -354,7 +356,7 @@ public struct ScanListView: View {
             Spacer(minLength: 8)
 
             Button("关闭") {
-                appState.lastErrors.removeAll()
+                appState.errorBannerDismissed = true
             }
             .buttonStyle(.borderless)
             .font(DesignSystem.Typography.meta)
