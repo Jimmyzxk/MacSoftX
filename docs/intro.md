@@ -21,7 +21,7 @@ npm 与 RubyGems 的只读扫描会自动使用国内镜像，不改动你的 `~
 
 ## 安装
 
-下载 [Releases](https://github.com/Jimmyzxk/MacSoftX/releases/latest) 里的 `MacsoftX-1.0.1.dmg`，打开后把 Macsoft X 拖进「应用程序」。需要 **macOS 15 或更高**。
+下载 [Releases](https://github.com/Jimmyzxk/MacSoftX/releases/latest) 里的 `MacsoftX-1.0.2.dmg`，打开后把 Macsoft X 拖进「应用程序」。需要 **macOS 15 或更高**。
 
 应用没有做 Apple 公证，首次打开需在「系统设置 → 隐私与安全性」点「仍要打开」，或执行：
 
