@@ -81,6 +81,9 @@ public struct SettingsView: View {
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textSecondary)
 
+                    if let error = extraDirsHelper.errorMessage {
+                        Text(error).foregroundStyle(DesignSystem.Colors.error)
+                    }
                     if extraDirsHelper.extraScanDirs.isEmpty {
                         HStack {
                             Spacer()
@@ -476,17 +479,19 @@ private final class LaunchAtLoginHelper: ObservableObject {
 
 /// 额外扫描目录持久化辅助器（写入 state.json extraScanDirs）
 @MainActor
-private final class ExtraScanDirsHelper: ObservableObject {
+final class ExtraScanDirsHelper: ObservableObject {
     @Published var extraScanDirs: [String] = []
     @Published var hasChangesNotice: Bool = false
     @Published var errorMessage: String? = nil
 
-    init() {
+    private let path: String
+    init(path: String = AppScanService.defaultStatePath) {
+        self.path = path
         loadDirs()
     }
 
     func loadDirs() {
-        let json = StateStore.read()
+        let json = StateStore.read(at: path)
         if let dirs = json["extraScanDirs"] as? [String] {
             extraScanDirs = dirs.map { ($0 as NSString).expandingTildeInPath }
         } else {
@@ -509,10 +514,17 @@ private final class ExtraScanDirsHelper: ObservableObject {
 
     private func persist() {
         let dirsToSave = extraScanDirs
-        StateStore.update { root in
+        let result = StateStore.update(at: path) { root in
             root["extraScanDirs"] = dirsToSave
         }
-        hasChangesNotice = true
-        errorMessage = nil
+        switch result {
+        case .success:
+            hasChangesNotice = true
+            errorMessage = nil
+        case .failure(let error):
+            hasChangesNotice = false
+            errorMessage = "保存目录失败：" + error.localizedDescription
+            loadDirs()
+        }
     }
 }

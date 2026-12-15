@@ -202,7 +202,7 @@ private actor AsyncSemaphore {
     }
 }
 
-// MARK: - CaskVersionChecker（内存+state.json 12h 缓存、5s 超时、并发上限6）
+// MARK: - CaskVersionChecker（内存+独立文件 12h 缓存、5s 超时、并发上限6）
 public actor CaskVersionChecker {
     public static let shared = CaskVersionChecker()
     private let semaphore = AsyncSemaphore(6)
@@ -284,13 +284,13 @@ public actor CaskVersionChecker {
         return false
     }
 
-    // MARK: - state.json 读写（key=caskCache）
-    private func statePath() -> String {
-        AppScanService.defaultStatePath
+    private var cachePath: String {
+        URL(fileURLWithPath: AppScanService.defaultStatePath).deletingLastPathComponent()
+            .appendingPathComponent("cask-cache.json").path
     }
 
     private func loadFileCacheIntoMemory() {
-        let json = StateStore.read()
+        let json = StateStore.read(at: cachePath)
         guard let dict = json["caskCache"] as? [String: [String: Any]] else { return }
         for (k, v) in dict {
             guard let ver = v["latestVersion"] as? String,
@@ -309,10 +309,11 @@ public actor CaskVersionChecker {
     }
 
     private func persistEntry(key: String, entry: CaskCacheEntry) {
-        StateStore.update { root in
+        StateStore.update(at: cachePath) { root in
             var cache = root["caskCache"] as? [String: [String: Any]] ?? [:]
             var dict: [String: Any] = ["latestVersion": entry.latestVersion, "checkedAt": entry.checkedAt, "token": entry.token]
             if let hp = entry.homepage { dict["homepage"] = hp }
+            cache = cache.filter { entry.checkedAt - ($0.value["checkedAt"] as? Double ?? 0) < cacheValidity }
             cache[key] = dict
             root["caskCache"] = cache
         }
