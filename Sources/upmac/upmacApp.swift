@@ -69,8 +69,8 @@ public final class AppState: NSObject, ObservableObject, UNUserNotificationCente
             refreshNotificationAuthStatus()
             scheduleScanTimer()
             QuitDelegate.state = self
+            Task { await reloadAll() }
         }
-        if !isRunningTests { Task { await reloadAll() } }
     }
 
     // MARK: - Persistence: ignoreRules & settings
@@ -279,9 +279,10 @@ public final class AppState: NSObject, ObservableObject, UNUserNotificationCente
             }
             return result
         } catch {
-            let msg = error.localizedDescription
+            let providerError = error as? ProviderError
+            let msg = providerError?.localizedDescription ?? "更新失败，请检查网络和工具配置后重试"
             updateStatuses[item.id] = .failure(message: msg)
-            return UpdateResult(ok: false, newVersion: nil, message: msg)
+            return UpdateResult(ok: false, message: msg, debugDescription: providerError?.debugDescription ?? error.localizedDescription)
         }
     }
 

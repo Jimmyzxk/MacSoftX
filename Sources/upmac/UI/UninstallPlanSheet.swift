@@ -331,7 +331,7 @@ public struct UninstallPlanSheet: View {
     private func appleProtectedView(_ plan: UninstallPlan) -> some View {
         DSEmptyStateView(
             style: .error(systemImage: "lock.shield.fill"),
-            title: "受系统保护的核心应用",
+            title: plan.isAppleProtected ? "受系统保护的核心应用" : "暂不支持自动卸载",
             subtitle: plan.warningMessage ?? "Apple 系统应用禁止卸载"
         ) {
             Button("关闭") {

@@ -263,6 +263,8 @@ public enum ShellRunner {
 
                         // 不再调用 waitUntilExit()，由 terminationHandler 异步 resume
                     } catch {
+                        pipeGroup.leave()
+                        pipeGroup.leave()
                         runner.process.terminationHandler = nil
                         guard resumeBox.tryResume() else { return }
                         if runner.didTimeout {

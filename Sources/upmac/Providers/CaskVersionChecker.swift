@@ -211,7 +211,12 @@ public actor CaskVersionChecker {
     private let cacheValidity: TimeInterval = 12 * 3600
 
     private let session: URLSession
-    init(session: URLSession = URLSession(configuration: .ephemeral)) { self.session = session }
+    private let cachePath: String
+    init(session: URLSession = URLSession(configuration: .ephemeral), statePath: String = AppScanService.defaultStatePath) {
+        self.session = session
+        cachePath = URL(fileURLWithPath: statePath).deletingLastPathComponent()
+            .appendingPathComponent("cask-cache.json").path
+    }
 
     // MARK: - 公开：为某应用获取 CaskMatch（命中才返回）
     public func fetch(for app: ScannedApp) async throws -> CaskMatch? {
@@ -290,11 +295,6 @@ public actor CaskVersionChecker {
         return false
     }
 
-    private var cachePath: String {
-        URL(fileURLWithPath: AppScanService.defaultStatePath).deletingLastPathComponent()
-            .appendingPathComponent("cask-cache.json").path
-    }
-
     private func loadFileCacheIntoMemory() {
         let json = StateStore.read(at: cachePath)
         guard let dict = json["caskCache"] as? [String: [String: Any]] else { return }
@@ -308,8 +308,6 @@ public actor CaskVersionChecker {
             // 过期不导入内存（但保留文件，下次覆盖）
             if Date().timeIntervalSince1970 - checked < cacheValidity {
                 memoryCache[k] = CaskCacheEntry(latestVersion: ver, homepage: homepage, token: token, checkedAt: checked)
-            } else {
-                // 仍可导入作为历史，避免重复写前丢失，但查询时已过期会重新请求；此处不导入以强制刷新
             }
         }
     }

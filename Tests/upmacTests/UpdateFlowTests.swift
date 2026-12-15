@@ -34,10 +34,11 @@ private final class CaskResponse: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         guard let url = request.url else { return }
         Thread.sleep(forTimeInterval: 0.1)
-        let status = url.path.contains("missing") ? 404 : (url.path.contains("broken") ? 200 : 503)
+        let status = url.path.contains("missing") ? 404 : (url.path.contains("broken") || url.path.contains("valid") ? 200 : 503)
         let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data("not json".utf8))
+        let body = url.path.contains("valid") ? #"{"version":"2","artifacts":[{"app":["Valid.app"]}]}"# : "not json"
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}
@@ -140,6 +141,27 @@ private final class CaskResponse: URLProtocol, @unchecked Sendable {
         XCTAssertFalse(state.canShowLatest)
         await state.reloadAll()
         XCTAssertFalse(state.errorBannerDismissed)
+    }
+
+    func testCachePersistsSeparatelyAndPrunesExpiredEntries() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let path = dir.appendingPathComponent("state.json").path
+        let cache = dir.appendingPathComponent("cask-cache.json").path
+        try StateStore.update(at: path) { $0["setting"] = "original" }.get()
+        try StateStore.update(at: cache) { $0["caskCache"] = ["expired": ["checkedAt": 1]] }.get()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [CaskResponse.self]
+        let checker = CaskVersionChecker(session: URLSession(configuration: config), statePath: path)
+        let app = ScannedApp(name: "Valid", bundleId: nil, version: "1", path: "/Applications/Valid.app", isAppStoreReceiptPresent: false)
+        let match = try await checker.fetch(for: app)
+        XCTAssertEqual(match?.latestVersion, "2")
+        let entries = try XCTUnwrap(StateStore.read(at: cache)["caskCache"] as? [String: Any])
+        XCTAssertEqual(Array(entries.keys), [app.path])
+        for file in [path, path + ".bak"] {
+            let data = try Data(contentsOf: URL(fileURLWithPath: file))
+            XCTAssertEqual(try JSONDecoder().decode([String: String].self, from: data), ["setting": "original"])
+        }
     }
 
     func testSlowCaskAndFailedChecks() async {

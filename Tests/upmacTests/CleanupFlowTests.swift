@@ -48,9 +48,26 @@ final class CleanupFlowTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: cache.path))
     }
 
-    func testResultStates() {
+    func testResultStates() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let caches = dir.appendingPathComponent("Library/Caches")
+        try FileManager.default.createDirectory(at: caches, withIntermediateDirectories: true)
+        let scanner = LeftoverScanner(homeDirectory: dir, systemLibraryDirectory: dir, applicationsDirectories: [])
         for (moved, failed, expected) in [(1, 0, CleanupOutcome.success), (1, 1, .partial), (0, 2, .failure)] {
-            let result = LeftoverCleanupResult(trashedCount: moved, failedCount: failed, totalFreedBytes: Int64(moved * 12), trashedPaths: moved > 0 ? ["a"] : [])
+            var selection: [LeftoverItem] = []
+            for i in 0..<(moved + failed) {
+                let url = (i < moved ? caches : dir).appendingPathComponent(UUID().uuidString)
+                try Data(repeating: 1, count: 12).write(to: url)
+                selection.append(LeftoverItem(path: url.path, name: url.lastPathComponent, inferredAppName: "Test", category: .safe, sizeInBytes: 12))
+            }
+            let result = await scanner.trashLeftovers(selection)
+            XCTAssertEqual(result.totalFreedBytes, Int64(moved * 12))
+            XCTAssertEqual(result.trashedPaths, selection.prefix(moved).map(\.path))
+            XCTAssertEqual(result.failedCount, failed)
+            for (index, file) in selection.enumerated() {
+                XCTAssertEqual(FileManager.default.fileExists(atPath: file.path), index >= moved)
+            }
             XCTAssertEqual(result.outcome, expected)
             XCTAssertEqual(result.summary.contains("失败"), failed > 0)
             XCTAssertEqual(result.summary.contains(result.formattedFreedSize), moved > 0)
