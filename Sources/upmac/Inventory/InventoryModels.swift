@@ -97,3 +97,28 @@ public struct InventoryReport: Codable, Sendable {
         self.errors = try container.decodeIfPresent([String: String].self, forKey: .errors) ?? [:]
     }
 }
+
+/// 统一库存路由。受管但没有专用卸载实现的来源不能退化成文件删除。
+enum InventorySource {
+    case formula, cask, npm, gem, uv, mas, standalone, unsupported
+}
+
+extension InventoryItem {
+    var source: InventorySource {
+        switch sourceId.lowercased() {
+        case "brew-cask": return .cask
+        case "brew", "homebrew", "brew-formula": return kind == .app ? .cask : .formula
+        case "npm": return .npm
+        case "gem", "rubygems": return .gem
+        case "uv": return .uv
+        case "mas": return .mas
+        default: return status == .managed ? .unsupported : .standalone
+        }
+    }
+
+    var caskIdentifier: String? {
+        guard source == .cask else { return nil }
+        if id.hasPrefix("brew-cask:") { return String(id.dropFirst("brew-cask:".count)) }
+        return sourceId == "brew-cask" ? nil : name
+    }
+}

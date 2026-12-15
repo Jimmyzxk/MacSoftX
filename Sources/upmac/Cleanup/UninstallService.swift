@@ -40,7 +40,7 @@ public final class UninstallService: Sendable {
 
         // 计算应用本体大小与加入列表
         var appSize: Int64 = 0
-        if let path = item.path, FileManager.default.fileExists(atPath: path) {
+        if case .fileTrash = method, let path = item.path, FileManager.default.fileExists(atPath: path) {
             let appURL = URL(fileURLWithPath: path)
             appSize = calculateSize(at: appURL)
             candidateFiles.append(
@@ -65,7 +65,7 @@ public final class UninstallService: Sendable {
             appSizeInBytes: appSize,
             files: candidateFiles,
             isAppleProtected: false,
-            warningMessage: nil
+            warningMessage: method.unavailableReason
         )
     }
 
@@ -81,6 +81,9 @@ public final class UninstallService: Sendable {
             )
         }
 
+        if let reason = resolveUninstallMethod(for: plan.targetItem).unavailableReason {
+            throw UninstallError.unsupported(reason)
+        }
         // 安全红线 2：必须有勾选项
         let selectedFiles = plan.files.filter { $0.isSelected }
         guard !selectedFiles.isEmpty || (ifCasePackageManager(plan.method)) else {
@@ -88,6 +91,7 @@ public final class UninstallService: Sendable {
         }
 
         switch plan.method {
+        case .unsupported(let reason): throw UninstallError.unsupported(reason)
         case .packageManager(let executable, let args, let provider):
             // 受管项：调用包管理器二进制执行卸载
             let toolBinary: String?
@@ -125,6 +129,7 @@ public final class UninstallService: Sendable {
             // 包管理器命令成功后，若用户同时勾选了散落残留文件，经安全校验后将散落文件移入废纸篓
             var trashed: [String] = []
             var failed: [String: String] = [:]
+            var totalFreed: Int64 = 0
             for file in selectedFiles where file.category != .app {
                 switch validateDeletionSafety(for: file, appPath: plan.appPath) {
                 case .failure(let reason):
@@ -134,6 +139,7 @@ public final class UninstallService: Sendable {
                         // 安全红线 4：一切删除必须走 trashItem 移入废纸篓
                         try FileManager.default.trashItem(at: fileURL, resultingItemURL: nil)
                         trashed.append(file.path)
+                        totalFreed += file.sizeInBytes
                     } catch {
                         failed[file.path] = error.localizedDescription
                     }
@@ -146,7 +152,7 @@ public final class UninstallService: Sendable {
                 trashedPaths: trashed,
                 failedPaths: failed,
                 message: "已通过 \(provider) 完成卸载" + (trashed.isEmpty ? "" : "，并清理了 \(trashed.count) 项散落文件"),
-                totalFreedBytes: plan.totalSelectedSize
+                totalFreedBytes: totalFreed
             )
 
         case .fileTrash:
@@ -194,31 +200,26 @@ public final class UninstallService: Sendable {
 
     /// 解析来源对应的正规卸载命令（返回参数化元组，杜绝空格拆分导致的命令执行错误）
     public func resolveUninstallMethod(for item: InventoryItem) -> UninstallMethod {
-        let providerId = item.sourceId.lowercased()
         let name = item.name
-
-        switch providerId {
-        case "brew", "homebrew":
-            if item.kind == .app {
-                // cask
-                return .packageManager(executable: "brew", arguments: ["uninstall", "--cask", name], provider: "Homebrew Cask")
-            } else {
-                // formula
-                return .packageManager(executable: "brew", arguments: ["uninstall", name], provider: "Homebrew")
+        switch item.source {
+        case .cask:
+            guard let token = item.caskIdentifier, !token.isEmpty, !token.hasPrefix("-"),
+                  item.sourceId != "brew-cask" || token.range(of: "^[a-z0-9][a-z0-9._-]*$", options: .regularExpression) != nil else {
+                return .unsupported("未找到有效的 Homebrew Cask 标识，请刷新库存")
             }
-
-        case "npm":
+            return .packageManager(executable: "brew", arguments: ["uninstall", "--cask", token], provider: "Homebrew Cask")
+        case .formula:
+            return .packageManager(executable: "brew", arguments: ["uninstall", name], provider: "Homebrew")
+        case .npm:
             return .packageManager(executable: "npm", arguments: ["uninstall", "-g", name], provider: "npm")
-
-        case "gem", "rubygems":
+        case .gem:
             return .packageManager(executable: "gem", arguments: ["uninstall", name], provider: "gem")
-
-        case "uv":
+        case .uv:
             return .packageManager(executable: "uv", arguments: ["tool", "uninstall", name], provider: "uv")
-
-        default:
-            // 独立应用 / apps / 未受管 / mas 等
+        case .standalone:
             return .fileTrash(appPath: item.path)
+        case .mas, .unsupported:
+            return .unsupported("暂不支持自动卸载，请通过 \(item.sourceDisplayName) 管理此软件")
         }
     }
 

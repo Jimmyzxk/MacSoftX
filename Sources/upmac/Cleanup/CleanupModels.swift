@@ -58,6 +58,12 @@ public struct ScatteredFileItem: Identifiable, Codable, Equatable, Sendable {
 public enum UninstallMethod: Codable, Equatable, Sendable {
     case packageManager(executable: String, arguments: [String], provider: String)
     case fileTrash(appPath: String?)
+    case unsupported(String)
+
+    var unavailableReason: String? {
+        if case .unsupported(let reason) = self { return reason }
+        return nil
+    }
 
     /// 供 UI 展示的只读命令字符串（绝不能用于底层 Process 执行）
     public var displayCommand: String {
@@ -67,6 +73,7 @@ public enum UninstallMethod: Codable, Equatable, Sendable {
                 arg.contains(" ") ? "\"\(arg)\"" : arg
             }.joined(separator: " ")
             return formattedArgs.isEmpty ? executable : "\(executable) \(formattedArgs)"
+        case .unsupported(let reason): return reason
         case .fileTrash(let path):
             return path ?? ""
         }
@@ -79,6 +86,7 @@ public enum UninstallError: LocalizedError, Equatable, Sendable {
     case packageManagerMissing(String)
     case commandFailed(command: String, exitCode: Int32, stderr: String)
     case fileTrashFailed(path: String, reason: String)
+    case unsupported(String)
     case nothingSelected
 
     public var errorDescription: String? {
@@ -91,6 +99,7 @@ public enum UninstallError: LocalizedError, Equatable, Sendable {
             return "卸载命令执行失败 [退出码 \(code)]：\(cmd)\n\(err)"
         case .fileTrashFailed(let path, let reason):
             return "移入废纸篓失败 (\(path))：\(reason)"
+        case .unsupported(let reason): return reason
         case .nothingSelected:
             return "未选择任何清理项目。"
         }
@@ -287,5 +296,25 @@ public struct LeftoverCleanupResult: Codable, Equatable, Sendable {
 
     public var formattedFreedSize: String {
         ByteCountFormatter.string(fromByteCount: totalFreedBytes, countStyle: .file)
+    }
+}
+
+
+enum CleanupOutcome: Equatable {
+    case success, partial, failure
+}
+
+extension LeftoverCleanupResult {
+    var outcome: CleanupOutcome {
+        if trashedCount == 0 { return .failure }
+        return failedCount > 0 ? .partial : .success
+    }
+    var summary: String {
+        let moved = "已将 \(trashedCount) 项移入废纸篓，共 \(formattedFreedSize)"
+        switch outcome {
+        case .success: return moved
+        case .partial: return moved + "，另有 \(failedCount) 项失败"
+        case .failure: return "清理失败，\(failedCount) 项未能移入废纸篓"
+        }
     }
 }

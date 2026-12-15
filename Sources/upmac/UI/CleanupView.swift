@@ -27,6 +27,14 @@ public struct CleanupView: View {
     @State private var isProcessing: Bool = false
     @State private var showTrashConfirmAlert: Bool = false
     @State private var cleanupResultBanner: String? = nil
+    @State private var outcome: CleanupOutcome = .success
+    private var resultColor: Color {
+        switch outcome {
+        case .success: return DesignSystem.Colors.success
+        case .partial: return DesignSystem.Colors.warning
+        case .failure: return DesignSystem.Colors.error
+        }
+    }
     @State private var isSuspectedExpanded: Bool = false
 
     // 悬浮行状态
@@ -95,9 +103,9 @@ public struct CleanupView: View {
             // 结果通知条（若有）
             if let banner = cleanupResultBanner {
                 HStack(spacing: DesignSystem.Spacing.s) {
-                    Image(systemName: "checkmark.circle.fill")
+                    Image(systemName: outcome == .success ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                         .font(DesignSystem.Typography.meta)
-                        .foregroundStyle(DesignSystem.Colors.success)
+                        .foregroundStyle(resultColor)
                     Text(banner)
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textPrimary)
@@ -116,7 +124,7 @@ public struct CleanupView: View {
                 }
                 .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
                 .padding(.vertical, 7)
-                .background(DesignSystem.Colors.success.opacity(0.12))
+                .background(resultColor.opacity(0.12))
                 .overlay(alignment: .bottom) { DSHairline() }
             }
 
@@ -318,7 +326,8 @@ public struct CleanupView: View {
             .buttonStyle(.borderedProminent)
             .tint(DesignSystem.Colors.error)
             .controlSize(.small)
-            .disabled(isProcessing || isScanningLeftovers || isTrashingLeftovers)
+            .disabled(isProcessing || UninstallService.shared.resolveUninstallMethod(for: item).unavailableReason != nil)
+            .help(UninstallService.shared.resolveUninstallMethod(for: item).unavailableReason ?? "卸载")
             .opacity(isHovered ? 1.0 : 0.0)
             .allowsHitTesting(isHovered)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: isHovered)
@@ -353,6 +362,12 @@ public struct CleanupView: View {
                     Spacer()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if inventoryService.loadState != .complete {
+                Text(inventoryService.isLoading ? "正在核对软件库存…" : "软件库存不完整，已暂停残留清理。请重新扫描。")
+                    .foregroundStyle(DesignSystem.Colors.warning)
+                Button("重新扫描") {
+                    Task { await inventoryService.refresh(); await scanLeftovers() }
+                }.disabled(inventoryService.isLoading)
             } else if leftovers.isEmpty {
                 DSEmptyStateView(
                     style: .success(systemImage: "checkmark.shield.fill"),
@@ -592,10 +607,7 @@ public struct CleanupView: View {
             isScanningLeftovers = false
             isProcessing = false
         }
-        let results = await LeftoverScanner.shared.scanLeftovers(installedItems: inventoryService.items)
-        await MainActor.run {
-            self.leftovers = results
-        }
+        leftovers = await inventoryService.leftovers()
     }
 
     // 批量清理已选孤儿残留
@@ -603,15 +615,18 @@ public struct CleanupView: View {
         if isProcessing || isTrashingLeftovers { return }
         isProcessing = true
         isTrashingLeftovers = true
+        let selection = leftovers
         Task {
-            let res = await LeftoverScanner.shared.trashLeftovers(leftovers)
-            await MainActor.run {
-                self.isTrashingLeftovers = false
-                self.isProcessing = false
-                if res.trashedCount > 0 {
-                    self.cleanupResultBanner = "已将 \(res.trashedCount) 项残留（共 \(res.formattedFreedSize)）移入废纸篓"
-                }
+            if let verified = await inventoryService.recheck(selection) {
+                let result = await LeftoverScanner.shared.trashLeftovers(verified)
+                outcome = result.outcome
+                cleanupResultBanner = result.summary
+            } else {
+                outcome = .failure
+                cleanupResultBanner = "库存不完整或文件发生变化，已停止清理，请重新核对。"
             }
+            isTrashingLeftovers = false
+            isProcessing = false
             await scanLeftovers()
         }
     }

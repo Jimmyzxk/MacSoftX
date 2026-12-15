@@ -3,13 +3,19 @@ import SwiftUI
 
 @MainActor
 public final class InventoryService: ObservableObject {
+    public enum LoadState: Equatable { case notLoaded, loading, complete, partial, failed }
     @Published public var items: [InventoryItem] = []
     @Published public var lastErrors: [String: String] = [:]
     @Published public var isLoading: Bool = false
     @Published public var lastScanDate: Date? = nil
     @Published public var lastReport: InventoryReport? = nil
+    @Published public private(set) var loadState: LoadState = .notLoaded
+    private var scanTask: Task<Void, Never>?
 
-    public init() {}
+    private let scan: @Sendable () async -> InventoryReport
+    public init(scan: @escaping @Sendable () async -> InventoryReport = { await InventoryService.performScan() }) {
+        self.scan = scan
+    }
 
     public var appCount: Int {
         items.filter { $0.kind == .app }.count
@@ -29,22 +35,51 @@ public final class InventoryService: ObservableObject {
 
     /// 首次触发或复用缓存
     public func ensureLoaded() async {
-        guard items.isEmpty && !isLoading else { return }
+        if let scanTask { await scanTask.value; return }
+        guard loadState == .notLoaded else { return }
         await refresh()
     }
 
     /// 执行全量 Inventory 扫描
     public func refresh() async {
+        if let scanTask { await scanTask.value; return }
         isLoading = true
-        defer {
-            isLoading = false
+        loadState = .loading
+        let task = Task {
+            let report = await scan()
+            items = report.items
+            lastErrors = report.errors
+            lastReport = report
             lastScanDate = Date()
+            loadState = report.errors.isEmpty ? .complete : (report.items.isEmpty ? .failed : .partial)
+            isLoading = false
+            scanTask = nil
         }
+        scanTask = task
+        await task.value
+    }
 
-        let report = await Self.performScan()
-        self.items = report.items
-        self.lastErrors = report.errors
-        self.lastReport = report
+    func leftovers(scanner: LeftoverScanner = .shared) async -> [LeftoverItem] {
+        await ensureLoaded()
+        guard loadState == .complete else { return [] }
+        let date = lastScanDate
+        let candidates = await scanner.scanLeftovers(installedItems: items)
+        guard loadState == .complete, lastScanDate == date else { return [] }
+        return candidates
+    }
+
+    func recheck(_ selected: [LeftoverItem], scanner: LeftoverScanner = .shared) async -> [LeftoverItem]? {
+        await refresh()
+        let fresh = await leftovers(scanner: scanner)
+        var verified: [LeftoverItem] = []
+        for item in selected where item.isSelected {
+            guard var match = fresh.first(where: { $0.path == item.path }),
+                  match.modificationDate == item.modificationDate, match.sizeInBytes == item.sizeInBytes,
+                  match.confidence == item.confidence else { return nil }
+            match.isSelected = true
+            verified.append(match)
+        }
+        return verified.isEmpty ? nil : verified
     }
 
     /// 独立的纯扫描执行逻辑（可在命令行模式和后台任务复用）
@@ -80,7 +115,48 @@ public final class InventoryService: ObservableObject {
         if let err = gemError { perSourceErrors["gem"] = err }
         if let err = cargoError { perSourceErrors["cargo"] = err }
 
-        // 3. 交叉比对应用管辖状态
+        let appItems = matchApps(scannedApps, brewCasks: brewCasks, masEntries: masEntries)
+
+        // 5. 组合命令行软件
+        var cliItems: [InventoryItem] = []
+        cliItems.append(contentsOf: brewFormulae)
+        cliItems.append(contentsOf: npmItems)
+        cliItems.append(contentsOf: pipxItems)
+        cliItems.append(contentsOf: uvItems)
+        cliItems.append(contentsOf: gemItems)
+        cliItems.append(contentsOf: cargoItems)
+
+        // 6. 统一排序与去重
+        let allItems = (appItems + cliItems).sorted {
+            if $0.kind != $1.kind {
+                return $0.kind == .app
+            }
+            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
+
+        // 7. 统计计算
+        let totalCount = allItems.count
+        let appCount = allItems.filter { $0.kind == .app }.count
+        let cliCount = allItems.filter { $0.kind == .cli }.count
+        let orphanCount = allItems.filter { $0.status == .unmanaged }.count
+
+        var sourceStats: [String: Int] = [:]
+        for item in allItems {
+            sourceStats[item.sourceDisplayName, default: 0] += 1
+        }
+
+        return InventoryReport(
+            totalCount: totalCount,
+            appCount: appCount,
+            cliCount: cliCount,
+            orphanCount: orphanCount,
+            sourceStats: sourceStats,
+            items: allItems,
+            errors: perSourceErrors
+        )
+    }
+
+    nonisolated static func matchApps(_ scannedApps: [ScannedApp], brewCasks: [InventoryItem], masEntries: [MasListParser.MasEntry]) -> [InventoryItem] {
         var matchedCaskTokens = Set<String>()
         var matchedMasIds = Set<String>()
         var appItems: [InventoryItem] = []
@@ -211,43 +287,7 @@ public final class InventoryService: ObservableObject {
             ))
         }
 
-        // 5. 组合命令行软件
-        var cliItems: [InventoryItem] = []
-        cliItems.append(contentsOf: brewFormulae)
-        cliItems.append(contentsOf: npmItems)
-        cliItems.append(contentsOf: pipxItems)
-        cliItems.append(contentsOf: uvItems)
-        cliItems.append(contentsOf: gemItems)
-        cliItems.append(contentsOf: cargoItems)
-
-        // 6. 统一排序与去重
-        let allItems = (appItems + cliItems).sorted {
-            if $0.kind != $1.kind {
-                return $0.kind == .app
-            }
-            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
-        }
-
-        // 7. 统计计算
-        let totalCount = allItems.count
-        let appCount = allItems.filter { $0.kind == .app }.count
-        let cliCount = allItems.filter { $0.kind == .cli }.count
-        let orphanCount = allItems.filter { $0.status == .unmanaged }.count
-
-        var sourceStats: [String: Int] = [:]
-        for item in allItems {
-            sourceStats[item.sourceDisplayName, default: 0] += 1
-        }
-
-        return InventoryReport(
-            totalCount: totalCount,
-            appCount: appCount,
-            cliCount: cliCount,
-            orphanCount: orphanCount,
-            sourceStats: sourceStats,
-            items: allItems,
-            errors: perSourceErrors
-        )
+        return appItems
     }
 
     // MARK: - 各源异步只读探测与错误捕获

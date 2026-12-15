@@ -59,7 +59,7 @@ public struct UninstallPlanSheet: View {
             } else if let result = executionResult {
                 resultView(result)
             } else if let currentPlan = plan {
-                if currentPlan.isAppleProtected {
+                if currentPlan.isAppleProtected || currentPlan.method.unavailableReason != nil {
                     appleProtectedView(currentPlan)
                 } else {
                     planContentView(currentPlan)
@@ -74,17 +74,21 @@ public struct UninstallPlanSheet: View {
         .frame(width: 540, height: 480)
         .background(Color(nsColor: .windowBackgroundColor))
         .task {
-            let generated = UninstallService.shared.generatePlan(for: item)
+            let generated = await Task.detached(priority: .userInitiated) { [item] in
+                UninstallService.shared.generatePlan(for: item)
+            }.value
             self.plan = generated
             self.isGenerating = false
         }
-        .alert("确认移入废纸篓？", isPresented: $showConfirmAlert) {
-            Button("移入废纸篓", role: .destructive) {
+        .alert(isManagedItem ? "确认卸载？" : "确认移入废纸篓？", isPresented: $showConfirmAlert) {
+            Button(isManagedItem ? "卸载" : "移入废纸篓", role: .destructive) {
                 performUninstall()
             }
             Button("取消", role: .cancel) {}
         } message: {
-            if let p = plan {
+            if isManagedItem {
+                Text("软件将由包管理器卸载，能否恢复取决于包管理器。只有勾选的散落文件会移入废纸篓。")
+            } else if let p = plan {
                 Text("将把已选的 \(p.selectedFilesCount) 项文件（共 \(p.formattedTotalSelectedSize)）移入废纸篓。\n您可以随时在 macOS 废纸篓中还原。")
             } else {
                 Text("确认继续？")
@@ -170,6 +174,7 @@ public struct UninstallPlanSheet: View {
                     Spacer(minLength: 4)
                     DSBadge(provider, color: DesignSystem.Colors.accent)
 
+                case .unsupported(let reason): Text(reason)
                 case .fileTrash:
                     Image(systemName: "trash.fill")
                         .foregroundStyle(DesignSystem.Colors.warning)
@@ -234,7 +239,7 @@ public struct UninstallPlanSheet: View {
                         .monospacedDigit()
                         .foregroundStyle(DesignSystem.Colors.textPrimary)
 
-                    Text("安全红线：所有文件一律移入废纸篓，绝不执行硬删除")
+                    Text(isManagedItem ? "软件由包管理器卸载，散落文件移入废纸篓" : "所选文件将移入废纸篓")
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textTertiary)
                 }
@@ -348,7 +353,7 @@ public struct UninstallPlanSheet: View {
         ) {
             VStack(spacing: DesignSystem.Spacing.m) {
                 if result.totalFreedBytes > 0 {
-                    DSBadge("已释放约 \(result.formattedFreedSize) 空间（已移至废纸篓）", color: DesignSystem.Colors.accent)
+                    DSBadge("已移入废纸篓，共 \(result.formattedFreedSize)", color: DesignSystem.Colors.accent)
                 }
 
                 if !result.failedPaths.isEmpty {
