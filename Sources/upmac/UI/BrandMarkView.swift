@@ -1,25 +1,5 @@
 import SwiftUI
 
-/// C2 徽记背部 M 字负空间高亮发光轮廓（docs/10 §1）
-public struct BrandMContourShape: Shape {
-    public init() {}
-
-    public func path(in rect: CGRect) -> Path {
-        let w = rect.width
-        let h = rect.height
-        var path = Path()
-
-        // 对应 concept-c2.svg 中 M 318 700 L 318 396 L 512 534 L 706 396 L 706 700 相对坐标
-        path.move(to: CGPoint(x: w * 0.265, y: h * 0.72))
-        path.addLine(to: CGPoint(x: w * 0.265, y: h * 0.36))
-        path.addLine(to: CGPoint(x: w * 0.500, y: h * 0.53))
-        path.addLine(to: CGPoint(x: w * 0.735, y: h * 0.36))
-        path.addLine(to: CGPoint(x: w * 0.735, y: h * 0.72))
-
-        return path
-    }
-}
-
 /// 纯 SwiftUI 矢量循环双箭头剪影（上弧+下弧+双箭头，C2 核心徽记与菜单栏同款）
 public struct BrandDualArrowsView: View {
     public var color: Color
@@ -88,16 +68,14 @@ public struct MenuBarCycleIcon: View {
     }
 }
 
-/// 纯 SwiftUI 复刻 C2 定稿品牌徽记（Macsoft X 官方 Logo，docs/10 §1）
-/// ZStack 三元素构图：
-/// 1. 左侧圆角竖片（系统蓝至深蓝渐变，#0A84FF -> #0055CC）
-/// 2. 右侧圆角竖片（青至电光蓝渐变，#00C7BE -> #008877）
-/// 3. 顶部中心循环箭头徽记圆（青色渐变底 + 纯白双弧线与三角箭头）
-/// 支持 .colorful（侧栏与关于页彩色主徽记，去掉暗色底座）与 .silhouette（单色剪影）样式
+/// 品牌徽记（侧栏 / 设置 / 关于页共用）
+///
+/// 与 `design/concepts/appicon-v2.svg` 及 `Assets/AppIcon.icns` 完全同源：
+/// `.colorful` 直接绘制 v2 应用图标矢量；`.silhouette` 为单色剪影（三层面板 + 上行箭头）。
 public struct BrandMarkView: View {
     public enum Style {
-        case colorful    // concept-c2 纯彩色矢量：去掉暗色底座，左蓝右青彩色渐变，青底白箭头
-        case silhouette  // 单色剪影：仅供未来菜单栏模板或单色印刷场景使用
+        case colorful    // appicon-v2 全彩矢量
+        case silhouette  // 单色剪影：菜单栏模板或单色印刷场景
     }
 
     public var size: CGFloat
@@ -114,118 +92,23 @@ public struct BrandMarkView: View {
     }
 
     public var body: some View {
-        GeometryReader { proxy in
-            let w = proxy.size.width
-            let h = proxy.size.height
-            // 按 concept-c2 核心三元素边界 568×410 等比居中缩放
-            let scale = min(w / 568.0, h / 410.0)
-            let cx = w / 2
-            let cy = h / 2
-
-            let blockW = 180 * scale
-            let blockH = 350 * scale
-            let cornerR = max(2.0, 32 * scale)
-            let badgeD = 152 * scale
-
-            ZStack {
-                switch style {
-                case .colorful:
-                    // 1. 左侧圆角竖片（蓝渐变：#0A84FF -> #0055CC）
-                    RoundedRectangle(cornerRadius: cornerR)
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 10/255.0, green: 132/255.0, blue: 255/255.0),
-                                    Color(red: 0/255.0, green: 85/255.0, blue: 204/255.0)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: cornerR)
-                                .stroke(Color.white.opacity(0.35), lineWidth: max(0.5, 2.0 * scale))
-                        )
-                        .frame(width: blockW, height: blockH)
-                        .position(x: cx - 194 * scale, y: cy + 30 * scale)
-
-                    // 2. 右侧圆角竖片（青渐变：#00C7BE -> #008877）
-                    RoundedRectangle(cornerRadius: cornerR)
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 0/255.0, green: 199/255.0, blue: 190/255.0),
-                                    Color(red: 0/255.0, green: 136/255.0, blue: 119/255.0)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: cornerR)
-                                .stroke(Color.white.opacity(0.35), lineWidth: max(0.5, 2.0 * scale))
-                        )
-                        .frame(width: blockW, height: blockH)
-                        .position(x: cx + 194 * scale, y: cy + 30 * scale)
-
-                    // 3. 顶部中心循环箭头徽记圆（青色渐变底 + 纯白循环双箭头）
-                    ZStack {
-                        Circle()
-                            .fill(
-                                LinearGradient(
-                                    colors: [
-                                        Color(red: 0/255.0, green: 245/255.0, blue: 212/255.0),
-                                        Color(red: 0/255.0, green: 199/255.0, blue: 190/255.0)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                            .overlay(
-                                Circle()
-                                    .stroke(Color.white.opacity(0.70), lineWidth: max(0.5, 2.0 * scale))
-                            )
-                            .shadow(color: Color(red: 0, green: 40/255.0, blue: 100/255.0).opacity(0.30), radius: max(1.0, 4.0 * scale), y: max(0.5, 2.0 * scale))
-
-                        BrandDualArrowsView(color: .white)
-                            .padding(badgeD * 0.16)
-                    }
-                    .frame(width: badgeD, height: badgeD)
-                    .position(x: cx, y: cy - 129 * scale)
-
-                case .silhouette:
-                    // 单色剪影模式（仅用于菜单栏模板等场景）
-                    RoundedRectangle(cornerRadius: cornerR)
-                        .fill(Color.primary)
-                        .frame(width: blockW, height: blockH)
-                        .position(x: cx - 194 * scale, y: cy + 30 * scale)
-
-                    RoundedRectangle(cornerRadius: cornerR)
-                        .fill(Color.primary)
-                        .frame(width: blockW, height: blockH)
-                        .position(x: cx + 194 * scale, y: cy + 30 * scale)
-
-                    ZStack {
-                        Circle()
-                            .fill(Color.primary)
-                        BrandDualArrowsView(color: Color(nsColor: .windowBackgroundColor))
-                            .padding(badgeD * 0.16)
-                    }
-                    .frame(width: badgeD, height: badgeD)
-                    .position(x: cx, y: cy - 129 * scale)
-                }
+        switch style {
+        case .colorful:
+            BrandAppIconView(size: size)
+        case .silhouette:
+            Canvas { ctx, canvas in
+                BrandIconGeometry.drawSilhouette(in: &ctx, side: min(canvas.width, canvas.height))
             }
+            .frame(width: size, height: size)
+            .accessibilityLabel("Macsoft X")
         }
-        .frame(width: size, height: size)
     }
 }
 
-/// C2 完整应用图标的透明矢量复刻（侧栏品牌头 / 关于页 / 菜单栏面板共用）
+/// appicon-v2 应用图标的透明矢量复刻（与 design/concepts/appicon-v2.svg 逐层一致）
 ///
-/// 旧版 AppIcon PNG 被压成不透明白底，直接贴到界面上底部投影会泛白。
-/// 这里按 concept-c2.svg 的 1024 画布坐标逐层重建：深海军蓝 squircle + 中心极光 +
-/// 左蓝右青两块模组 + 顶部玻璃徽记 + M 负空间描边。全部矢量、背景完全透明，
-/// 任意尺寸、深浅模式下都不会出现白底或白边。
+/// SVG 画布 1024、主体 824×824 位于 (100,100)；这里以主体为坐标系（824 单位）等比缩放，
+/// 全部矢量绘制、背景完全透明，任意尺寸与深浅模式下都不会出现白底或白边。
 public struct BrandAppIconView: View {
     public var size: CGFloat
 
@@ -234,101 +117,177 @@ public struct BrandAppIconView: View {
     }
 
     public var body: some View {
-        // 画布 1024，squircle 位于 (100,100) 起、824 见方；这里只取 squircle 本体等比缩放
-        let k = size / 824.0
-        let squircle = RoundedRectangle(cornerRadius: 185 * k, style: .continuous)
-
-        ZStack {
-            squircle.fill(
-                LinearGradient(
-                    colors: [Color(red: 0.067, green: 0.098, blue: 0.180), Color(red: 0.039, green: 0.063, blue: 0.125), Color(red: 0.016, green: 0.027, blue: 0.059)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            )
-            squircle.fill(
-                RadialGradient(
-                    colors: [Color(red: 0, green: 0.90, blue: 1).opacity(0.25), Color(red: 0.04, green: 0.52, blue: 1).opacity(0.20), .clear],
-                    center: UnitPoint(x: 0.5, y: 0.34),
-                    startRadius: 0,
-                    endRadius: 560 * k
-                )
-            )
-            squircle.strokeBorder(
-                LinearGradient(colors: [Color.white.opacity(0.45), Color.white.opacity(0.06), Color(red: 0.22, green: 0.74, blue: 0.97).opacity(0.18)], startPoint: .top, endPoint: .bottom),
-                lineWidth: max(0.5, 3 * k)
-            )
-
-            // M 负空间背光
-            mPath(k: k, top: 285, bottom: 615)
-                .stroke(Color(red: 0, green: 0.9, blue: 1).opacity(0.55), style: StrokeStyle(lineWidth: 34 * k, lineCap: .round, lineJoin: .round))
-                .blur(radius: 14 * k)
-
-            // 左模组（蓝）
-            module(k: k, x: 128, colors: [Color(red: 0.22, green: 0.74, blue: 0.97), Color(red: 0.04, green: 0.52, blue: 1), Color(red: 0, green: 0.33, blue: 1), Color(red: 0, green: 0.24, blue: 0.72)])
-            // 右模组（青 → 蓝）
-            module(k: k, x: 516, colors: [Color(red: 0, green: 0.96, blue: 0.83), Color(red: 0, green: 0.78, blue: 0.75), Color(red: 0.04, green: 0.52, blue: 1), Color(red: 0, green: 0.33, blue: 1)])
-
-            // M 负空间描边
-            mPath(k: k, top: 296, bottom: 600)
-                .stroke(Color.white.opacity(0.75), style: StrokeStyle(lineWidth: max(0.6, 6 * k), lineCap: .round, lineJoin: .round))
-
-            // 顶部玻璃徽记
-            ZStack {
-                Circle()
-                    .fill(LinearGradient(colors: [Color(red: 0.08, green: 0.16, blue: 0.30), Color(red: 0.016, green: 0.043, blue: 0.10)], startPoint: .top, endPoint: .bottom))
-                Circle()
-                    .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.8), Color(red: 0, green: 0.9, blue: 1).opacity(0.5), Color(red: 0, green: 0.48, blue: 1).opacity(0.2)], startPoint: .top, endPoint: .bottom), lineWidth: max(0.5, 3 * k))
-                BrandDualArrowsView(color: Color(red: 0, green: 0.93, blue: 0.86))
-                    .padding(36 * k)
-            }
-            .frame(width: 152 * k, height: 152 * k)
-            .shadow(color: Color(red: 0, green: 0.03, blue: 0.1).opacity(0.7), radius: 12 * k, y: 10 * k)
-            .position(x: 412 * k, y: 276 * k)
+        Canvas { ctx, canvas in
+            BrandIconGeometry.drawIcon(in: &ctx, side: min(canvas.width, canvas.height))
         }
         .frame(width: size, height: size)
-        .shadow(color: Color(red: 0, green: 0.016, blue: 0.055).opacity(0.28), radius: max(1, 20 * k), y: max(0.5, 14 * k))
+        .shadow(color: Color.black.opacity(0.30), radius: max(0.6, size * 0.024), y: max(0.4, size * 0.019))
         .accessibilityLabel("Macsoft X")
     }
+}
 
-    private func mPath(k: CGFloat, top: CGFloat, bottom: CGFloat) -> Path {
+/// appicon-v2 几何与配色（单位：主体 824 坐标）
+enum BrandIconGeometry {
+    static let unit: CGFloat = 824
+
+    struct Pane {
+        let rect: CGRect
+        let radius: CGFloat
+        let fillTop: (Color, Double)
+        let fillBottom: (Color, Double)
+        let edgeOpacity: Double
+        let edgeWidth: CGFloat
+        let shadow: Bool
+    }
+
+    static let panes: [Pane] = [
+        Pane(rect: CGRect(x: 252, y: 146, width: 320, height: 280), radius: 52,
+             fillTop: (hex(0xC9D8EE), 0.20), fillBottom: (hex(0xC9D8EE), 0.05),
+             edgeOpacity: 0.55, edgeWidth: 3, shadow: false),
+        Pane(rect: CGRect(x: 196, y: 202, width: 432, height: 320), radius: 62,
+             fillTop: (hex(0xD3E2F6), 0.28), fillBottom: (hex(0xD3E2F6), 0.08),
+             edgeOpacity: 0.75, edgeWidth: 3, shadow: true),
+        Pane(rect: CGRect(x: 136, y: 272, width: 552, height: 412), radius: 76,
+             fillTop: (hex(0xE4EEFB), 0.40), fillBottom: (hex(0xA9BEDC), 0.18),
+             edgeOpacity: 1.0, edgeWidth: 4, shadow: true)
+    ]
+
+    static let arrowPoints: [CGPoint] = [
+        CGPoint(x: 412, y: 330), CGPoint(x: 538, y: 452), CGPoint(x: 458, y: 452),
+        CGPoint(x: 458, y: 546), CGPoint(x: 366, y: 546), CGPoint(x: 366, y: 452),
+        CGPoint(x: 286, y: 452)
+    ]
+
+    static let trackRect = CGRect(x: 218, y: 600, width: 388, height: 26)
+    static let progressRect = CGRect(x: 218, y: 600, width: 268, height: 26)
+
+    static func baseGradient(_ k: CGFloat) -> GraphicsContext.Shading {
+        .linearGradient(
+            Gradient(stops: [
+                .init(color: hex(0x3C4759), location: 0),
+                .init(color: hex(0x232A36), location: 0.52),
+                .init(color: hex(0x131820), location: 1)
+            ]),
+            startPoint: CGPoint(x: 0, y: 0),
+            endPoint: CGPoint(x: 0, y: unit * k)
+        )
+    }
+
+    static func scaled(_ r: CGRect, _ k: CGFloat) -> CGRect {
+        CGRect(x: r.minX * k, y: r.minY * k, width: r.width * k, height: r.height * k)
+    }
+
+    static func arrowPath(_ k: CGFloat) -> Path {
         Path { p in
-            p.move(to: CGPoint(x: 218 * k, y: bottom * k))
-            p.addLine(to: CGPoint(x: 218 * k, y: top * k))
-            p.addLine(to: CGPoint(x: 412 * k, y: (top + 139) * k))
-            p.addLine(to: CGPoint(x: 606 * k, y: top * k))
-            p.addLine(to: CGPoint(x: 606 * k, y: bottom * k))
+            p.addLines(arrowPoints.map { CGPoint(x: $0.x * k, y: $0.y * k) })
+            p.closeSubpath()
         }
     }
 
-    private func module(k: CGFloat, x: CGFloat, colors: [Color]) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 32 * k, style: .continuous)
-        let fill = LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
-        let rimColors: [Color] = [Color.white.opacity(0.75), Color.white.opacity(0.05)]
-        let rim = LinearGradient(colors: rimColors, startPoint: .top, endPoint: .bottom)
-        let rimWidth: CGFloat = max(0.5, 2.5 * k)
-        let width: CGFloat = 180 * k
-        let height: CGFloat = 350 * k
-        let center = CGPoint(x: (x + 90) * k, y: 435 * k)
-        let shadowColor = Color(red: 0, green: 0.02, blue: 0.08).opacity(0.6)
-        return shape
-            .fill(fill)
-            .overlay(shape.strokeBorder(rim, lineWidth: rimWidth))
-            .overlay(alignment: .bottomLeading) { moduleStatusBars(k: k) }
-            .frame(width: width, height: height)
-            .shadow(color: shadowColor, radius: 14 * k, y: 12 * k)
-            .position(center)
+    static func drawIcon(in ctx: inout GraphicsContext, side: CGFloat) {
+        let k = side / unit
+        let bodyRect = CGRect(x: 0, y: 0, width: side, height: side)
+        let body = Path(roundedRect: bodyRect, cornerRadius: 185 * k)
+
+        // 1. 深板岩底座 + 左上冷光
+        ctx.fill(body, with: baseGradient(k))
+        var inner = ctx
+        inner.clip(to: body)
+        inner.fill(Path(bodyRect), with: .radialGradient(
+            Gradient(stops: [
+                .init(color: Color.white.opacity(0.17), location: 0),
+                .init(color: Color.white.opacity(0), location: 0.55)
+            ]),
+            center: CGPoint(x: 0.32 * side, y: 0.04 * side),
+            startRadius: 0,
+            endRadius: 0.95 * side
+        ))
+
+        // 2. 三层磨砂玻璃
+        for pane in panes {
+            let rect = scaled(pane.rect, k)
+            let path = Path(roundedRect: rect, cornerRadius: pane.radius * k)
+            if pane.shadow {
+                var shadowCtx = inner
+                shadowCtx.addFilter(.shadow(color: hex(0x05080F).opacity(0.40), radius: 16 * k, x: 0, y: 12 * k))
+                shadowCtx.fill(path, with: baseGradient(k))
+            }
+            inner.fill(path, with: .linearGradient(
+                Gradient(colors: [pane.fillTop.0.opacity(pane.fillTop.1), pane.fillBottom.0.opacity(pane.fillBottom.1)]),
+                startPoint: CGPoint(x: rect.midX, y: rect.minY),
+                endPoint: CGPoint(x: rect.midX, y: rect.maxY)
+            ))
+            inner.stroke(path, with: .linearGradient(
+                Gradient(stops: [
+                    .init(color: Color.white.opacity(0.70 * pane.edgeOpacity), location: 0),
+                    .init(color: Color.white.opacity(0.16 * pane.edgeOpacity), location: 0.5),
+                    .init(color: Color.white.opacity(0.24 * pane.edgeOpacity), location: 1)
+                ]),
+                startPoint: CGPoint(x: rect.midX, y: rect.minY),
+                endPoint: CGPoint(x: rect.midX, y: rect.maxY)
+            ), lineWidth: pane.edgeWidth * k)
+        }
+
+        // 3. 上行箭头
+        let arrow = arrowPath(k)
+        let arrowShading = GraphicsContext.Shading.linearGradient(
+            Gradient(colors: [Color.white, hex(0xD4E6FF)]),
+            startPoint: CGPoint(x: 0, y: 330 * k),
+            endPoint: CGPoint(x: 0, y: 546 * k)
+        )
+        // 阴影加在外层上下文：箭头整体作为一层合成，避免描边阴影压暗填充
+        var arrowCtx = inner
+        arrowCtx.addFilter(.shadow(color: hex(0x0A1630).opacity(0.45), radius: 9 * k, x: 0, y: 6 * k))
+        arrowCtx.drawLayer { layer in
+            layer.fill(arrow, with: arrowShading)
+            layer.stroke(arrow, with: arrowShading, style: StrokeStyle(lineWidth: 22 * k, lineJoin: .round))
+        }
+
+        // 4. 进度轨道
+        let track = scaled(trackRect, k)
+        let progress = scaled(progressRect, k)
+        inner.fill(Path(roundedRect: track, cornerRadius: track.height / 2), with: .color(Color.white.opacity(0.18)))
+        inner.fill(Path(roundedRect: progress, cornerRadius: progress.height / 2), with: .linearGradient(
+            Gradient(colors: [hex(0x7CC6FF), hex(0x3F82F4)]),
+            startPoint: CGPoint(x: progress.minX, y: 0),
+            endPoint: CGPoint(x: progress.maxX, y: 0)
+        ))
+
+        // 5. 内缘高光
+        let rimRect = bodyRect.insetBy(dx: 1.5 * k, dy: 1.5 * k)
+        ctx.stroke(Path(roundedRect: rimRect, cornerRadius: 183.5 * k), with: .linearGradient(
+            Gradient(stops: [
+                .init(color: Color.white.opacity(0.36), location: 0),
+                .init(color: Color.white.opacity(0.07), location: 0.30),
+                .init(color: Color.white.opacity(0.12), location: 1)
+            ]),
+            startPoint: CGPoint(x: 0, y: 0),
+            endPoint: CGPoint(x: 0, y: side)
+        ), lineWidth: max(0.5, 3 * k))
     }
 
-    private func moduleStatusBars(k: CGFloat) -> some View {
-        let barHeight: CGFloat = 8 * k
-        return VStack(alignment: .leading, spacing: 14 * k) {
-            Capsule().fill(Color.white.opacity(0.30)).frame(width: 108 * k, height: barHeight)
-            Capsule().fill(Color.white.opacity(0.18)).frame(width: 66 * k, height: barHeight)
+    static func drawSilhouette(in ctx: inout GraphicsContext, side: CGFloat) {
+        let k = side / unit
+        let opacities: [Double] = [0.35, 0.6, 1.0]
+        for (pane, alpha) in zip(panes, opacities) {
+            let rect = scaled(pane.rect, k)
+            ctx.fill(Path(roundedRect: rect, cornerRadius: pane.radius * k), with: .color(Color.primary.opacity(alpha)))
         }
-        .padding(.leading, 36 * k)
-        .padding(.bottom, 48 * k)
-        .opacity(k > 0.03 ? 1 : 0)
+        var cut = ctx
+        cut.blendMode = .destinationOut
+        let arrow = arrowPath(k)
+        cut.fill(arrow, with: .color(.black))
+        cut.stroke(arrow, with: .color(.black), style: StrokeStyle(lineWidth: 22 * k, lineJoin: .round))
+        let track = scaled(progressRect, k)
+        cut.fill(Path(roundedRect: track, cornerRadius: track.height / 2), with: .color(.black))
+    }
+
+    static func hex(_ value: UInt32) -> Color {
+        Color(
+            red: Double((value >> 16) & 0xFF) / 255.0,
+            green: Double((value >> 8) & 0xFF) / 255.0,
+            blue: Double(value & 0xFF) / 255.0
+        )
     }
 }
 

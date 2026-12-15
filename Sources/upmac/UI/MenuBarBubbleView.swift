@@ -289,6 +289,21 @@ public struct MenuBarBubbleView: View {
 
     // MARK: - 底部
 
+    /// 与主窗 ScanListView / AppState.updateAll 同一口径：只统计能一键完成的项目
+    private var directUpdateCount: Int {
+        appState.pendingItems.filter { ScanListView.canDirectUpdate($0) }.count
+    }
+
+    private var manualOnlyCount: Int {
+        max(0, appState.pendingItems.count - directUpdateCount)
+    }
+
+    private var updateAllHelp: String {
+        if directUpdateCount == 0 && manualOnlyCount > 0 { return "剩余项目都需要在应用内或终端中处理" }
+        if directUpdateCount == 0 { return "没有可一键更新的项目" }
+        return "一键更新 \(directUpdateCount) 项"
+    }
+
     private var footer: some View {
         VStack(spacing: 8) {
             Button {
@@ -304,13 +319,23 @@ public struct MenuBarBubbleView: View {
                         }
                     } else {
                         Image(systemName: "arrow.down.circle.fill")
-                        Text(appState.remainingCount > 0 ? "全部更新（\(appState.remainingCount)）" : "全部更新")
+                        Text(directUpdateCount > 0 ? "全部更新（\(directUpdateCount)）" : "全部更新")
                             .monospacedDigit()
                     }
                 }
             }
             .buttonStyle(BubblePrimaryButtonStyle())
-            .disabled(appState.remainingCount == 0 || appState.isUpdatingAll)
+            .disabled(directUpdateCount == 0 || appState.isUpdatingAll)
+            .help(updateAllHelp)
+
+            if !appState.isUpdatingAll, manualOnlyCount > 0 {
+                Text(directUpdateCount == 0
+                     ? "剩余 \(manualOnlyCount) 项需在应用内或终端中处理"
+                     : "另有 \(manualOnlyCount) 项需手动处理，可在主窗查看")
+                    .font(DesignSystem.Typography.meta)
+                    .foregroundStyle(DesignSystem.Colors.textTertiary)
+                    .frame(maxWidth: .infinity)
+            }
 
             HStack(spacing: 4) {
                 BubbleFooterButton("打开主窗", systemImage: "macwindow") {
@@ -462,18 +487,19 @@ private struct MiniRowItem: View {
         } else {
             switch status {
             case .idle:
-                if let token = item.caskToken, !token.isEmpty {
+                if item.takesOverWithBrew {
                     Button("更新") {
                         Task { await appState.update(item) }
                     }
-                    .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
+                    .buttonStyle(DSCapsuleButtonStyle(kind: .prominent))
                     .help("通过 Homebrew 下载并安装新版本，应用会先退出，更新后由 Homebrew 接管管理")
                 } else if item.providerId.lowercased() == "apps" {
-                    Button("更新") {
+                    let hasDownloadPage = !(item.infoURL ?? "").isEmpty
+                    Button(hasDownloadPage ? "下载页" : "打开") {
                         Task { await appState.update(item) }
                     }
                     .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
-                    .help("将启动该应用并触发其内置更新检查")
+                    .help(hasDownloadPage ? "打开官方下载页手动更新" : "将启动该应用并触发其内置更新检查")
                 } else {
                     Button("更新") {
                         Task { await appState.update(item) }

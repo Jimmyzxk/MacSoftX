@@ -68,8 +68,8 @@ public enum DesignSystem {
         )
         /// 卡片描边（深色下用白色微光描边替代阴影）
         public static let cardStroke = DesignSystem.dynamic(
-            light: NSColor(white: 0, alpha: 0.06),
-            dark: NSColor(white: 1, alpha: 0.07)
+            light: NSColor(white: 0, alpha: 0.075),
+            dark: NSColor(white: 1, alpha: 0.09)
         )
         /// 侧栏着色层（叠在系统 sidebar 材质之上；材质不可用时它本身就是完整底色）
         public static let sidebarTint = DesignSystem.dynamic(
@@ -88,8 +88,8 @@ public enum DesignSystem {
         )
         /// 卡片投影（仅浅色模式可见）
         public static let cardShadow = DesignSystem.dynamic(
-            light: NSColor(white: 0, alpha: 0.05),
-            dark: NSColor(white: 0, alpha: 0.0)
+            light: NSColor(white: 0, alpha: 0.07),
+            dark: NSColor(white: 0, alpha: 0.22)
         )
     }
 
@@ -115,6 +115,8 @@ public enum DesignSystem {
 
         /// 内容画布水平边距：24pt（卡片两侧留白，层次感来自留白而非分割线）
         public static let contentHorizontal: CGFloat = 24
+        /// 可滚动内容底部留白：避免下一组标题被底部状态栏半遮挡
+        public static let scrollBottomInset: CGFloat = 56
         /// 兼容旧调用
         public static let listOuterPadding: CGFloat = 8
 
@@ -611,17 +613,23 @@ struct DSCapsuleButtonStyle: ButtonStyle {
                 .padding(.horizontal, compact ? 12 : 16)
                 .frame(minHeight: compact ? 24 : 32)
                 .background(Capsule(style: .continuous).fill(fill))
-                .overlay(Capsule(style: .continuous).strokeBorder(stroke, lineWidth: 0.5))
-                .opacity(isEnabled ? (configuration.isPressed ? 0.78 : 1) : 0.45)
+                .overlay(Capsule(style: .continuous).strokeBorder(stroke, lineWidth: kind == .destructive ? 0.75 : 0.5))
+                .opacity(opacity)
                 .contentShape(Capsule())
                 .fixedSize()
+        }
+
+        /// 危险操作禁用时改为中性灰底，而不是把红色调淡成难以辨认的粉色
+        private var opacity: Double {
+            if !isEnabled { return kind == .destructive ? 1 : 0.45 }
+            return configuration.isPressed ? 0.78 : 1
         }
 
         private var foreground: Color {
             switch kind {
             case .prominent: return .white
             case .secondary: return DesignSystem.Colors.textPrimary
-            case .destructive: return DesignSystem.Colors.error
+            case .destructive: return isEnabled ? DSCapsuleButtonStyle.destructiveText : DesignSystem.Colors.textTertiary
             }
         }
 
@@ -629,7 +637,7 @@ struct DSCapsuleButtonStyle: ButtonStyle {
             switch kind {
             case .prominent: return Color.accentColor
             case .secondary: return DesignSystem.Colors.field
-            case .destructive: return DesignSystem.Colors.error.opacity(0.10)
+            case .destructive: return isEnabled ? DSCapsuleButtonStyle.destructiveFill : DesignSystem.Colors.field
             }
         }
 
@@ -637,10 +645,24 @@ struct DSCapsuleButtonStyle: ButtonStyle {
             switch kind {
             case .prominent: return Color.white.opacity(0.18)
             case .secondary: return DesignSystem.Colors.cardStroke
-            case .destructive: return DesignSystem.Colors.error.opacity(0.25)
+            case .destructive: return isEnabled ? DSCapsuleButtonStyle.destructiveStroke : DesignSystem.Colors.cardStroke
             }
         }
     }
+
+    /// 危险按钮配色：浅色用更深的砖红保证白底对比度，深色用提亮的珊瑚红
+    static let destructiveText = DesignSystem.dynamic(
+        light: DesignSystem.rgb(196, 30, 22),
+        dark: DesignSystem.rgb(255, 128, 118)
+    )
+    static let destructiveFill = DesignSystem.dynamic(
+        light: DesignSystem.rgb(230, 40, 30, 0.10),
+        dark: DesignSystem.rgb(255, 90, 80, 0.20)
+    )
+    static let destructiveStroke = DesignSystem.dynamic(
+        light: DesignSystem.rgb(210, 35, 25, 0.38),
+        dark: DesignSystem.rgb(255, 110, 100, 0.45)
+    )
 }
 
 /// 统一空态 / 错误态

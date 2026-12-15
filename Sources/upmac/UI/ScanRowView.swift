@@ -255,31 +255,33 @@ public struct ScanRowView: View {
             Text("请先登录 App Store")
                 .font(DesignSystem.Typography.meta)
                 .foregroundStyle(DesignSystem.Colors.textTertiary)
-        } else if let token = item.caskToken, !token.isEmpty {
+        } else if item.takesOverWithBrew {
             Button("更新") {
                 Task { await appState.update(item) }
             }
             .buttonStyle(DSCapsuleButtonStyle(kind: .prominent))
             .disabled(isBusyElsewhere)
             .help("通过 Homebrew 下载并安装新版本，应用会先退出，之后由 Homebrew 接管更新")
-        } else if let infoURL = item.infoURL, !infoURL.isEmpty {
-            Button {
-                Task { await appState.update(item) }
-            } label: {
-                Label("下载页", systemImage: "arrow.up.right")
-            }
-            .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
-            .disabled(isBusyElsewhere)
-            .help(infoURL)
         } else if item.providerId.lowercased() == "apps" {
-            Button {
-                Task { await appState.update(item) }
-            } label: {
-                Label("打开应用", systemImage: "arrow.up.forward.app")
+            if let infoURL = item.infoURL, !infoURL.isEmpty {
+                Button {
+                    Task { await appState.update(item) }
+                } label: {
+                    Label("下载页", systemImage: "arrow.up.right")
+                }
+                .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
+                .disabled(isBusyElsewhere)
+                .help(infoURL)
+            } else {
+                Button {
+                    Task { await appState.update(item) }
+                } label: {
+                    Label("打开应用", systemImage: "arrow.up.forward.app")
+                }
+                .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
+                .disabled(isBusyElsewhere)
+                .help("启动该应用并触发它内置的更新检查")
             }
-            .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
-            .disabled(isBusyElsewhere)
-            .help("启动该应用并触发它内置的更新检查")
         } else {
             Button("更新") {
                 Task { await appState.update(item) }
@@ -341,9 +343,12 @@ struct IndeterminateBar: View {
 /// 升级命令提示文本：仅用于界面只读展示与复制，永远不会被拼成 shell 执行
 enum UpgradeCommandHint {
     static func text(for item: UpdateItem) -> String {
+        if item.takesOverWithBrew, let token = item.caskToken {
+            return "brew install --cask --force \(token)"
+        }
         switch item.providerId.lowercased() {
         case "brew", "homebrew":
-            return item.kind == .cask ? "brew upgrade --cask \(item.name)" : "brew upgrade \(item.name)"
+            return item.kind == .cask ? "brew upgrade --cask \(item.caskToken ?? item.name)" : "brew upgrade \(item.name)"
         case "mas":
             return "mas upgrade \(item.externalId ?? item.name)"
         case "apps":

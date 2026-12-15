@@ -160,7 +160,7 @@ public struct ScanListView: View {
                         }
                     }
                     .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
-                    .padding(.bottom, 24)
+                    .padding(.bottom, DesignSystem.Spacing.scrollBottomInset)
                 }
             }
         }

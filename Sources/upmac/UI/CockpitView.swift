@@ -576,7 +576,7 @@ public struct CockpitView: View {
                         .dsCard()
                     }
                     .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
-                    .padding(.bottom, 20)
+                    .padding(.bottom, DesignSystem.Spacing.scrollBottomInset)
                 }
             }
         }

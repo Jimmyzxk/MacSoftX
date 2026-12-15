@@ -164,7 +164,7 @@ public struct AllSoftwareView: View {
                         }
                     }
                     .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
-                    .padding(.bottom, 24)
+                    .padding(.bottom, DesignSystem.Spacing.scrollBottomInset)
                 }
             }
         }
@@ -236,47 +236,60 @@ public struct AllSoftwareView: View {
 
     // MARK: - 来源筛选胶囊
 
+    /// 来源胶囊可横向滚动（右缘渐隐提示还有更多），「仅手动安装」与计数固定在右侧，不再被硬裁切
     private var sourceChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                DSFilterChip(title: "全部来源", count: inventoryService.items.count, systemImage: "square.stack.3d.up.fill", isOn: selectedSourceFilter == nil && !onlyShowUnmanaged) {
-                    selectedSourceFilter = nil
-                    onlyShowUnmanaged = false
-                }
-                ForEach(sourceStats, id: \.name) { stat in
-                    DSFilterChip(
-                        title: stat.name,
-                        count: stat.count,
-                        dotColor: EcosystemTheme.color(for: stat.sourceId),
-                        isOn: selectedSourceFilter == stat.name || selectedSourceFilter == stat.sourceId
-                    ) {
-                        let isOn = selectedSourceFilter == stat.name || selectedSourceFilter == stat.sourceId
-                        selectedSourceFilter = isOn ? nil : stat.name
+        HStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    DSFilterChip(title: "全部来源", count: inventoryService.items.count, systemImage: "square.stack.3d.up.fill", isOn: selectedSourceFilter == nil && !onlyShowUnmanaged) {
+                        selectedSourceFilter = nil
+                        onlyShowUnmanaged = false
+                    }
+                    ForEach(sourceStats, id: \.name) { stat in
+                        DSFilterChip(
+                            title: stat.name,
+                            count: stat.count,
+                            dotColor: EcosystemTheme.color(for: stat.sourceId),
+                            isOn: selectedSourceFilter == stat.name || selectedSourceFilter == stat.sourceId
+                        ) {
+                            let isOn = selectedSourceFilter == stat.name || selectedSourceFilter == stat.sourceId
+                            selectedSourceFilter = isOn ? nil : stat.name
+                        }
                     }
                 }
-                Rectangle()
-                    .fill(DesignSystem.Colors.hairline)
-                    .frame(width: 0.5, height: 16)
-                    .padding(.horizontal, 2)
-                DSFilterChip(
-                    title: "仅手动安装",
-                    count: inventoryService.orphanCount,
-                    systemImage: "hand.raised.fill",
-                    isOn: onlyShowUnmanaged
-                ) {
-                    onlyShowUnmanaged.toggle()
-                }
+                .padding(.vertical, 1)
+                .padding(.trailing, 20)
             }
-            .padding(.vertical, 1)
-        }
-        .overlay(alignment: .trailing) {
+            .mask(
+                HStack(spacing: 0) {
+                    Rectangle()
+                    LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 24)
+                }
+            )
+
+            Rectangle()
+                .fill(DesignSystem.Colors.hairline)
+                .frame(width: 0.5, height: 16)
+
+            DSFilterChip(
+                title: "仅手动安装",
+                count: inventoryService.orphanCount,
+                systemImage: "hand.raised.fill",
+                isOn: onlyShowUnmanaged
+            ) {
+                onlyShowUnmanaged.toggle()
+            }
+            .fixedSize()
+            .layoutPriority(1)
+
             if isFiltered {
                 Text("显示 \(filteredItems.count) / \(inventoryService.items.count)")
                     .font(DesignSystem.Typography.meta)
                     .monospacedDigit()
                     .foregroundStyle(DesignSystem.Colors.textTertiary)
-                    .padding(.leading, 12)
-                    .background(DesignSystem.Colors.canvas)
+                    .fixedSize()
+                    .layoutPriority(1)
             }
         }
     }

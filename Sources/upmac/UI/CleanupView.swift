@@ -27,7 +27,6 @@ public struct CleanupView: View {
     @State private var leftovers: [LeftoverItem] = []
     @State private var isScanningLeftovers: Bool = false
     @State private var isTrashingLeftovers: Bool = false
-    @State private var isProcessing: Bool = false
     @State private var showTrashConfirmAlert: Bool = false
     @State private var cleanupResultBanner: String? = nil
     @State private var outcome: CleanupOutcome = .success
@@ -180,7 +179,7 @@ public struct CleanupView: View {
                         .symbolEffect(.rotate, options: .repeating, isActive: isScanningLeftovers && !reduceMotion)
                 }
                 .buttonStyle(DSCapsuleButtonStyle(kind: .secondary, compact: false))
-                .disabled(isScanningLeftovers || isProcessing)
+                .disabled(isScanningLeftovers || isTrashingLeftovers)
                 .help("重新扫描孤儿残留")
             }
         }
@@ -244,7 +243,7 @@ public struct CleanupView: View {
                     }
                 }
                 .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
-                .padding(.bottom, 24)
+                .padding(.bottom, DesignSystem.Spacing.scrollBottomInset)
             }
         }
     }
@@ -258,7 +257,8 @@ public struct CleanupView: View {
                     CleanupSoftwareRow(
                         item: item,
                         unavailableReason: UninstallService.shared.resolveUninstallMethod(for: item).unavailableReason,
-                        isBusy: isProcessing,
+                        // 只有「移入废纸篓」进行中才锁定行按钮；后台扫描残留不影响卸载入口
+                        isBusy: isTrashingLeftovers,
                         onUninstall: { selectedItemForUninstall = item }
                     )
                 }
@@ -289,7 +289,7 @@ public struct CleanupView: View {
                     Label("重新扫描", systemImage: "arrow.clockwise")
                 }
                 .buttonStyle(DSCapsuleButtonStyle(kind: .secondary, compact: false))
-                .disabled(inventoryService.isLoading || isProcessing)
+                .disabled(inventoryService.isLoading || isScanningLeftovers || isTrashingLeftovers)
                 .padding(.top, 4)
             }
         } else if leftovers.isEmpty {
@@ -329,7 +329,7 @@ public struct CleanupView: View {
                         }
                     }
                     .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
-                    .padding(.bottom, 24)
+                    .padding(.bottom, DesignSystem.Spacing.scrollBottomInset)
                 }
 
                 trashActionBar
@@ -502,7 +502,7 @@ public struct CleanupView: View {
                 }
             }
             .buttonStyle(DSCapsuleButtonStyle(kind: .destructive, compact: false))
-            .disabled(isProcessing || isTrashingLeftovers || selectedLeftoversCount == 0 || !isInventoryComplete)
+            .disabled(isScanningLeftovers || isTrashingLeftovers || selectedLeftoversCount == 0 || !isInventoryComplete)
         }
         .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
         .padding(.vertical, 12)
@@ -559,20 +559,15 @@ public struct CleanupView: View {
 
     /// 扫描孤儿残留（库存不完整时 InventoryService 会直接返回空集）
     private func scanLeftovers() async {
-        if isProcessing { return }
-        isProcessing = true
+        if isScanningLeftovers { return }
         isScanningLeftovers = true
-        defer {
-            isScanningLeftovers = false
-            isProcessing = false
-        }
+        defer { isScanningLeftovers = false }
         leftovers = await inventoryService.leftovers()
     }
 
     /// 批量清理已选孤儿残留：先复核，复核通过才移入废纸篓
     private func trashSelectedLeftovers() {
-        if isProcessing || isTrashingLeftovers { return }
-        isProcessing = true
+        if isTrashingLeftovers || isScanningLeftovers { return }
         isTrashingLeftovers = true
         let selection = leftovers
         Task {
@@ -585,7 +580,6 @@ public struct CleanupView: View {
                 cleanupResultBanner = "库存不完整或文件发生变化，已停止清理，请重新核对。"
             }
             isTrashingLeftovers = false
-            isProcessing = false
             await scanLeftovers()
         }
     }

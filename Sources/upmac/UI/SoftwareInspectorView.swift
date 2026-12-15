@@ -42,7 +42,7 @@ public struct SoftwareInspectorView: View {
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 6)
-                .padding(.bottom, 24)
+                .padding(.bottom, DesignSystem.Spacing.scrollBottomInset)
             }
         }
         .background(InspectorBackground())
@@ -188,7 +188,7 @@ public struct SoftwareInspectorView: View {
                     .disabled(busyElsewhere)
                     .help(primaryActionHelp(item))
 
-                    if item.caskToken?.isEmpty == false, let infoURL = item.infoURL, let url = URL(string: infoURL) {
+                    if item.takesOverWithBrew, let infoURL = item.infoURL, let url = URL(string: infoURL) {
                         Button {
                             NSWorkspace.shared.open(url)
                         } label: {
@@ -203,7 +203,7 @@ public struct SoftwareInspectorView: View {
                         Text("另一项更新正在进行，完成后即可操作")
                             .font(DesignSystem.Typography.meta)
                             .foregroundStyle(DesignSystem.Colors.textTertiary)
-                    } else if item.caskToken?.isEmpty == false {
+                    } else if item.takesOverWithBrew {
                         Text("应用会先退出，更新后由 Homebrew 接管后续升级")
                             .font(DesignSystem.Typography.meta)
                             .foregroundStyle(DesignSystem.Colors.textTertiary)
@@ -279,24 +279,33 @@ public struct SoftwareInspectorView: View {
         }
     }
 
+    /// 仅「应用」来源且未被 Homebrew 接管时才走下载页 / 打开应用；包管理器与接管项一律「更新」
+    private func isManualAppItem(_ item: UpdateItem) -> Bool {
+        item.providerId.lowercased() == "apps" && !item.takesOverWithBrew
+    }
+
     private func primaryActionTitle(_ item: UpdateItem) -> String {
-        if item.caskToken?.isEmpty == false { return "更新到 \(item.latestVersion ?? "最新版")" }
-        if let info = item.infoURL, !info.isEmpty { return "打开下载页" }
-        if item.providerId.lowercased() == "apps" { return "启动并检查更新" }
+        if isManualAppItem(item) {
+            if let info = item.infoURL, !info.isEmpty { return "打开下载页" }
+            return "启动并检查更新"
+        }
         return "更新到 \(item.latestVersion ?? "最新版")"
     }
 
     private func primaryActionSymbol(_ item: UpdateItem) -> String {
-        if item.caskToken?.isEmpty == false { return "arrow.down.circle.fill" }
-        if let info = item.infoURL, !info.isEmpty { return "safari" }
-        if item.providerId.lowercased() == "apps" { return "arrow.up.forward.app" }
+        if isManualAppItem(item) {
+            if let info = item.infoURL, !info.isEmpty { return "safari" }
+            return "arrow.up.forward.app"
+        }
         return "arrow.down.circle.fill"
     }
 
     private func primaryActionHelp(_ item: UpdateItem) -> String {
-        if item.caskToken?.isEmpty == false { return "通过 Homebrew 下载并安装新版本" }
-        if let info = item.infoURL, !info.isEmpty { return info }
-        if item.providerId.lowercased() == "apps" { return "将启动该应用并触发其内置更新检查" }
+        if item.takesOverWithBrew { return "通过 Homebrew 下载并安装新版本" }
+        if isManualAppItem(item) {
+            if let info = item.infoURL, !info.isEmpty { return info }
+            return "将启动该应用并触发其内置更新检查"
+        }
         return "通过 \(EcosystemTheme.displayName(for: item.providerId)) 升级"
     }
 

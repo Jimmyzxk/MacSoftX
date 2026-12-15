@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!--
+    MacSoftX AppIcon v2 — "统一软件更新中心"
+    · 1024 画布，824×824 主体（安全边距 100），背景 100% 透明
+    · 深板岩 / 冷金属底座 + 三层叠放的磨砂玻璃（多来源统一）
+    · 前层玻璃上的上行箭头 + 进度轨道（精准的更新流向）
+    · 无文字、无霓虹渐变，16–1024 px 均保持清晰
+  -->
+  <defs>
+    <linearGradient id="base" gradientUnits="userSpaceOnUse" x1="0" y1="100" x2="0" y2="924">
+      <stop offset="0" stop-color="#3C4759"/>
+      <stop offset="0.52" stop-color="#232A36"/>
+      <stop offset="1" stop-color="#131820"/>
+    </linearGradient>
+    <radialGradient id="sheen" cx="0.32" cy="0.04" r="0.95">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.17"/>
+      <stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.36"/>
+      <stop offset="0.30" stop-color="#FFFFFF" stop-opacity="0.07"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.12"/>
+    </linearGradient>
+    <linearGradient id="paneBack" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#C9D8EE" stop-opacity="0.20"/>
+      <stop offset="1" stop-color="#C9D8EE" stop-opacity="0.05"/>
+    </linearGradient>
+    <linearGradient id="paneMid" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#D3E2F6" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#D3E2F6" stop-opacity="0.08"/>
+    </linearGradient>
+    <linearGradient id="paneFront" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#E4EEFB" stop-opacity="0.40"/>
+      <stop offset="1" stop-color="#A9BEDC" stop-opacity="0.18"/>
+    </linearGradient>
+    <linearGradient id="paneEdge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.70"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.24"/>
+    </linearGradient>
+    <linearGradient id="arrow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#D4E6FF"/>
+    </linearGradient>
+    <linearGradient id="flow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#7CC6FF"/>
+      <stop offset="1" stop-color="#3F82F4"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="145%">
+      <feDropShadow dx="0" dy="16" stdDeviation="20" flood-color="#000000" flood-opacity="0.32"/>
+    </filter>
+    <filter id="paneShadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#05080F" flood-opacity="0.40"/>
+    </filter>
+    <filter id="arrowShadow" x="-30%" y="-30%" width="160%" height="170%">
+      <feDropShadow dx="0" dy="6" stdDeviation="9" flood-color="#0A1630" flood-opacity="0.45"/>
+    </filter>
+    <clipPath id="body">
+      <rect x="100" y="100" width="824" height="824" rx="185" ry="185"/>
+    </clipPath>
+  </defs>
+
+  <!-- 底座：深板岩冷金属 + 柔和投影 -->
+  <rect x="100" y="100" width="824" height="824" rx="185" ry="185" fill="url(#base)" filter="url(#shadow)"/>
+
+  <g clip-path="url(#body)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#sheen)"/>
+
+    <!-- 三层磨砂玻璃：多来源统一 -->
+    <rect x="352" y="246" width="320" height="280" rx="52" ry="52"
+          fill="url(#paneBack)" stroke="url(#paneEdge)" stroke-opacity="0.55" stroke-width="3"/>
+    <rect x="296" y="302" width="432" height="320" rx="62" ry="62" fill="url(#base)" filter="url(#paneShadow)"/>
+    <rect x="296" y="302" width="432" height="320" rx="62" ry="62"
+          fill="url(#paneMid)" stroke="url(#paneEdge)" stroke-opacity="0.75" stroke-width="3"/>
+    <rect x="236" y="372" width="552" height="412" rx="76" ry="76" fill="url(#base)" filter="url(#paneShadow)"/>
+    <rect x="236" y="372" width="552" height="412" rx="76" ry="76"
+          fill="url(#paneFront)" stroke="url(#paneEdge)" stroke-width="4"/>
+
+    <!-- 上行箭头：更新流向 -->
+    <path d="M512 430 L638 552 L558 552 L558 646 L466 646 L466 552 L386 552 Z"
+          fill="url(#arrow)" stroke="url(#arrow)" stroke-width="22" stroke-linejoin="round"
+          filter="url(#arrowShadow)"/>
+
+    <!-- 进度轨道 -->
+    <rect x="318" y="700" width="388" height="26" rx="13" ry="13" fill="#FFFFFF" fill-opacity="0.18"/>
+    <rect x="318" y="700" width="268" height="26" rx="13" ry="13" fill="url(#flow)"/>
+  </g>
+
+  <!-- 内缘高光 -->
+  <rect x="101.5" y="101.5" width="821" height="821" rx="183.5" ry="183.5"
+        fill="none" stroke="url(#rim)" stroke-width="3"/>
+</svg>

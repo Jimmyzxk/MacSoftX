@@ -44,6 +44,7 @@ public struct UninstallPlanSheet: View {
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 14)
+            .background(DesignSystem.Colors.inspector)
             .overlay(alignment: .bottom) { DSHairline() }
 
             // 主体区域
@@ -71,8 +72,8 @@ public struct UninstallPlanSheet: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .frame(width: 540, height: 480)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .frame(width: 560, height: 520)
+        .background(DesignSystem.Colors.canvas)
         .task {
             let generated = await Task.detached(priority: .userInitiated) { [item] in
                 UninstallService.shared.generatePlan(for: item)
@@ -154,10 +155,11 @@ public struct UninstallPlanSheet: View {
 
                 Spacer(minLength: 4)
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, 14)
             .padding(.vertical, 12)
-            .background(DesignSystem.Colors.barBackground)
-            .overlay(alignment: .bottom) { DSHairline() }
+            .dsCard(cornerRadius: 12)
+            .padding(.horizontal, 20)
+            .padding(.top, 14)
 
             // 卸载方式提示条（去工程黑话「受管」，直接用包管理器名称表达）
             HStack(spacing: DesignSystem.Spacing.s) {
@@ -185,10 +187,12 @@ public struct UninstallPlanSheet: View {
                     Spacer()
                 }
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .dsTintedCard(methodTint(plan.method), cornerRadius: 10)
             .padding(.horizontal, 20)
-            .padding(.vertical, 8)
-            .background(DesignSystem.Colors.cardBackground)
-            .overlay(alignment: .bottom) { DSHairline() }
+            .padding(.top, 10)
+            .padding(.bottom, 4)
 
             // 散落文件列表 / 无散落文件提示
             if !plan.hasScatteredFiles {
@@ -203,11 +207,15 @@ public struct UninstallPlanSheet: View {
                         ForEach(ScatteredFileCategory.allCases, id: \.self) { category in
                             let catFiles = plan.files.filter { $0.category == category }
                             if !catFiles.isEmpty {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack(spacing: 6) {
                                         Text(category.rawValue)
                                             .font(DesignSystem.Typography.meta.weight(.semibold))
                                             .foregroundStyle(DesignSystem.Colors.textSecondary)
+                                        Text("\(catFiles.filter(\.isSelected).count)/\(catFiles.count)")
+                                            .font(DesignSystem.Typography.version)
+                                            .monospacedDigit()
+                                            .foregroundStyle(DesignSystem.Colors.textTertiary)
 
                                         Spacer()
 
@@ -217,17 +225,22 @@ public struct UninstallPlanSheet: View {
                                             .monospacedDigit()
                                             .foregroundStyle(DesignSystem.Colors.textTertiary)
                                     }
-                                    .padding(.top, 4)
+                                    .padding(.horizontal, 4)
 
-                                    ForEach(catFiles) { file in
-                                        fileRow(file)
+                                    VStack(spacing: 0) {
+                                        ForEach(Array(catFiles.enumerated()), id: \.element.id) { index, file in
+                                            if index > 0 { DSHairline(leadingInset: 36) }
+                                            fileRow(file)
+                                        }
                                     }
+                                    .dsCard(cornerRadius: 10)
                                 }
-                                .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
+                                .padding(.horizontal, 20)
                             }
                         }
                     }
-                    .padding(.vertical, 10)
+                    .padding(.top, 8)
+                    .padding(.bottom, 16)
                 }
             }
 
@@ -249,6 +262,7 @@ public struct UninstallPlanSheet: View {
                 Button("取消") {
                     dismiss()
                 }
+                .buttonStyle(DSCapsuleButtonStyle(kind: .secondary, compact: false))
                 .keyboardShortcut(.cancelAction)
 
                 Button {
@@ -263,12 +277,21 @@ public struct UninstallPlanSheet: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(DesignSystem.Colors.error)
+                .controlSize(.large)
                 .disabled(isExecuting || plan.selectedFilesCount == 0 && !isManagedItem)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
-            .background(DesignSystem.Colors.barBackground)
+            .background(DesignSystem.Colors.inspector)
             .overlay(alignment: .top) { DSHairline() }
+        }
+    }
+
+    private func methodTint(_ method: UninstallMethod) -> Color {
+        switch method {
+        case .packageManager: return DesignSystem.Colors.accent
+        case .fileTrash: return DesignSystem.Colors.warning
+        case .unsupported: return DesignSystem.Colors.textSecondary
         }
     }
 
@@ -318,12 +341,9 @@ public struct UninstallPlanSheet: View {
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
         }
-        .padding(.horizontal, DesignSystem.Spacing.s)
-        .padding(.vertical, 5)
-        .background(
-            RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile)
-                .fill(file.isSelected ? DesignSystem.Colors.accent.opacity(0.06) : Color.clear)
-        )
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .opacity(file.isSelected ? 1 : 0.62)
     }
 
     // MARK: - 苹果系统应用保护视图
