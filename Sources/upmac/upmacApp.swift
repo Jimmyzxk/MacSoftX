@@ -638,8 +638,13 @@ struct upmacApp: App {
         MenuBarExtra {
             MenuBarBubbleView(appState: appState)
                 .background(DesignSystem.Colors.canvas)
+                .background(
+                    MenuBarPanelConfigurator(
+                        appearance: appearanceManager.appearance,
+                        width: MenuBarBubbleView.panelWidth
+                    )
+                )
                 .preferredColorScheme(appearanceManager.appearance.colorScheme)
-                .syncWindowAppearance(appearanceManager.appearance)
         } label: {
             HStack(spacing: 5) {
                 Image(nsImage: Self.menuBarIcon)

@@ -9,6 +9,8 @@ import AppKit
 /// - 收起错误横幅只隐藏视图，绝不清空 `lastErrors`；
 /// - 交给应用自更新 / 已打开下载页（handoff）保持中性色，绝不标「已更新」。
 public struct MenuBarBubbleView: View {
+    public static let panelWidth: CGFloat = 360
+
     @ObservedObject var appState: AppState
     @ObservedObject private var selfUpdate = SelfUpdateService.shared
     @Environment(\.openWindow) private var openWindow
@@ -133,7 +135,8 @@ public struct MenuBarBubbleView: View {
             footer
         }
         .padding(14)
-        .frame(width: 360)
+        .frame(width: Self.panelWidth, alignment: .leading)
+        .fixedSize(horizontal: true, vertical: true)
         .onChange(of: appState.lastErrors.count) { _, _ in
             // 新一轮出现错误时重新亮出横幅
             errorBannerHidden = false
@@ -302,10 +305,12 @@ public struct MenuBarBubbleView: View {
             Text(title)
                 .font(DesignSystem.Typography.bodyBold)
                 .foregroundStyle(DesignSystem.Colors.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
             Text(subtitle)
                 .font(DesignSystem.Typography.meta)
                 .foregroundStyle(DesignSystem.Colors.textSecondary)
                 .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 18)
@@ -360,6 +365,8 @@ public struct MenuBarBubbleView: View {
                      : "另有 \(manualOnlyCount) 项需手动处理，可在主窗查看")
                     .font(DesignSystem.Typography.meta)
                     .foregroundStyle(DesignSystem.Colors.textTertiary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity)
             }
 
@@ -587,6 +594,142 @@ private struct MiniRowItem: View {
                     .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
                 }
             }
+        }
+    }
+}
+
+/// 修复 macOS SwiftUI MenuBarExtra(.window) 首次弹出时尺寸/缩放异常与跳动：
+/// 锁定宽度、禁用首次缩放动画、将 contentSize 与 intrinsic fittingSize 同步并保持顶边锚定在菜单栏下方。
+struct MenuBarPanelConfigurator: NSViewRepresentable {
+    let appearance: AppAppearance
+    let width: CGFloat
+
+    static func targetSize(fittingHeight: CGFloat, maxAvailableHeight: CGFloat, width: CGFloat) -> NSSize {
+        let clampedMax = max(160, maxAvailableHeight)
+        let height = min(clampedMax, max(120, ceil(fittingHeight)))
+        return NSSize(width: width, height: height)
+    }
+
+    static func anchoredFrame(oldFrame: NSRect, targetSize: NSSize, visibleFrame: NSRect?) -> NSRect {
+        var origin = NSPoint(
+            x: oldFrame.origin.x,
+            y: oldFrame.maxY - targetSize.height
+        )
+        if let visible = visibleFrame {
+            if origin.x + targetSize.width > visible.maxX {
+                origin.x = visible.maxX - targetSize.width
+            }
+            if origin.x < visible.minX {
+                origin.x = visible.minX
+            }
+            if origin.y < visible.minY {
+                origin.y = visible.minY
+            }
+            if origin.y + targetSize.height > visible.maxY {
+                origin.y = visible.maxY - targetSize.height
+            }
+        }
+        return NSRect(origin: origin, size: targetSize)
+    }
+
+    func makeNSView(context: Context) -> NSView {
+        ConfiguringView(appearance: appearance, width: width)
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        guard let view = nsView as? ConfiguringView else { return }
+        view.appearanceSetting = appearance
+        view.panelWidth = width
+        view.scheduleSync()
+    }
+
+    private final class ConfiguringView: NSView {
+        var appearanceSetting: AppAppearance
+        var panelWidth: CGFloat
+        private var isSyncing = false
+
+        init(appearance: AppAppearance, width: CGFloat) {
+            self.appearanceSetting = appearance
+            self.panelWidth = width
+            super.init(frame: .zero)
+        }
+
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            syncWindow()
+            scheduleSync()
+        }
+
+        override func layout() {
+            super.layout()
+            scheduleSync()
+        }
+
+        func scheduleSync() {
+            DispatchQueue.main.async { [weak self] in
+                self?.syncWindow()
+            }
+        }
+
+        private func syncWindow() {
+            guard !isSyncing,
+                  let window = self.window,
+                  !AppearanceManager.isStatusBarWindow(window),
+                  let contentView = window.contentView else {
+                return
+            }
+            isSyncing = true
+            defer { isSyncing = false }
+
+            // 1. 外观仅作用于弹窗内容窗口，绝不污染顶部状态栏图标窗口
+            let desiredAppearance = appearanceSetting.nsAppearance
+            if window.appearance != desiredAppearance {
+                window.appearance = desiredAppearance
+            }
+
+            // 2. 仅针对 MenuBarExtra 弹窗窗口禁用缩放动画与手动拉伸
+            guard window.level == .popUpMenu else { return }
+            if window.animationBehavior != .none {
+                window.animationBehavior = .none
+            }
+            if window.styleMask.contains(.resizable) {
+                window.styleMask.remove(.resizable)
+            }
+            if window.isMovable {
+                window.isMovable = false
+            }
+
+            // 3. 将窗口尺寸精准同步为固定宽度下的 intrinsic fittingSize，并保持顶边锚定在菜单栏下缘
+            let screenVisible = (window.screen ?? NSScreen.main)?.visibleFrame
+            let maxHeight = screenVisible.map { $0.height - 24 } ?? 720
+            let fitting = contentView.fittingSize
+            guard fitting.height > 20 else { return }
+
+            let target = MenuBarPanelConfigurator.targetSize(
+                fittingHeight: fitting.height,
+                maxAvailableHeight: maxHeight,
+                width: panelWidth
+            )
+            window.contentMinSize = NSSize(width: panelWidth, height: 120)
+            window.contentMaxSize = NSSize(width: panelWidth, height: max(160, maxHeight))
+
+            let currentSize = window.contentRect(forFrameRect: window.frame).size
+            guard abs(currentSize.width - target.width) > 0.5 || abs(currentSize.height - target.height) > 0.5 else {
+                return
+            }
+
+            let targetFrameSize = window.frameRect(forContentRect: NSRect(origin: .zero, size: target)).size
+            let newFrame = MenuBarPanelConfigurator.anchoredFrame(
+                oldFrame: window.frame,
+                targetSize: targetFrameSize,
+                visibleFrame: window.isVisible ? screenVisible : nil
+            )
+            window.setFrame(newFrame, display: true, animate: false)
+            window.invalidateShadow()
         }
     }
 }

@@ -79,4 +79,32 @@ final class AppearanceAndMenuBarIconTests: XCTestCase {
         XCTAssertEqual(AppAppearance.light.nsAppearance?.name, .aqua)
         XCTAssertEqual(AppAppearance.dark.nsAppearance?.name, .darkAqua)
     }
+
+    func testMenuBarPanelSizerTargetSizeAndTopAnchor() {
+        // 高度低于下限时钳制到 120，高于可用空间时钳制到 maxAvailableHeight
+        XCTAssertEqual(
+            MenuBarPanelConfigurator.targetSize(fittingHeight: 40, maxAvailableHeight: 700, width: 360),
+            NSSize(width: 360, height: 120)
+        )
+        XCTAssertEqual(
+            MenuBarPanelConfigurator.targetSize(fittingHeight: 276.2, maxAvailableHeight: 700, width: 360),
+            NSSize(width: 360, height: 277)
+        )
+        XCTAssertEqual(
+            MenuBarPanelConfigurator.targetSize(fittingHeight: 950, maxAvailableHeight: 700, width: 360),
+            NSSize(width: 360, height: 700)
+        )
+
+        // 变更高度时顶边 maxY 保持锚定，同时不超出屏幕右边界
+        let old = NSRect(x: 2300, y: 1008, width: 360, height: 400)
+        let visible = NSRect(x: 0, y: 0, width: 2560, height: 1411)
+        let anchored = MenuBarPanelConfigurator.anchoredFrame(
+            oldFrame: old,
+            targetSize: NSSize(width: 360, height: 277),
+            visibleFrame: visible
+        )
+        XCTAssertEqual(anchored.maxY, old.maxY)
+        XCTAssertEqual(anchored.size, NSSize(width: 360, height: 277))
+        XCTAssertEqual(anchored.maxX, visible.maxX)
+    }
 }

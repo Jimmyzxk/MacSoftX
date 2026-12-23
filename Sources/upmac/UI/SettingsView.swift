@@ -345,26 +345,67 @@ public struct SettingsView: View {
 
             DSHairline(leadingInset: SettingsMetrics.rowPadding)
 
-            HStack(spacing: 8) {
-                Text("brew install --cask jimmyzxk/tap/macsoftx")
-                    .font(DesignSystem.Typography.version)
-                    .foregroundStyle(DesignSystem.Colors.textSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .textSelection(.enabled)
-                Spacer(minLength: 8)
-                Button(copiedBrewInstallCommand ? "已复制" : "复制") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString("brew install --cask jimmyzxk/tap/macsoftx", forType: .string)
-                    copiedBrewInstallCommand = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                        copiedBrewInstallCommand = false
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Homebrew Tap")
+                    .font(DesignSystem.Typography.meta)
+                    .foregroundStyle(DesignSystem.Colors.textTertiary)
+                HStack(spacing: 8) {
+                    Text("brew install --cask jimmyzxk/tap/macsoftx")
+                        .font(DesignSystem.Typography.version)
+                        .foregroundStyle(DesignSystem.Colors.textSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                    Spacer(minLength: 8)
+                    Button(copiedBrewInstallCommand ? "已复制" : "复制") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString("brew install --cask jimmyzxk/tap/macsoftx", forType: .string)
+                        copiedBrewInstallCommand = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                            copiedBrewInstallCommand = false
+                        }
                     }
+                    .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
                 }
-                .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
             }
             .padding(.horizontal, SettingsMetrics.rowPadding)
             .padding(.vertical, 10)
+
+            DSHairline(leadingInset: SettingsMetrics.rowPadding)
+
+            HStack(spacing: 8) {
+                Button {
+                    NSWorkspace.shared.open(URL(string: "https://github.com/Jimmyzxk/MacSoftX")!)
+                } label: {
+                    Label("GitHub 仓库", systemImage: "chevron.left.forwardslash.chevron.right")
+                }
+                .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
+
+                Button {
+                    NSWorkspace.shared.open(URL(string: "https://github.com/Jimmyzxk/MacSoftX/releases")!)
+                } label: {
+                    Label("更新日志", systemImage: "clock.arrow.circlepath")
+                }
+                .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
+
+                Button {
+                    NSWorkspace.shared.open(URL(string: "https://github.com/Jimmyzxk/MacSoftX/issues")!)
+                } label: {
+                    Label("问题反馈", systemImage: "bubble.left")
+                }
+                .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
+
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, SettingsMetrics.rowPadding)
+            .padding(.top, 10)
+
+            Text("MIT 协议 · © 2026 Jimmyzxk")
+                .font(DesignSystem.Typography.meta)
+                .foregroundStyle(DesignSystem.Colors.textTertiary)
+                .padding(.horizontal, SettingsMetrics.rowPadding)
+                .padding(.top, 6)
+                .padding(.bottom, 12)
         }
     }
 
