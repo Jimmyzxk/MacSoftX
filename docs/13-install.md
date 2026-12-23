@@ -13,6 +13,9 @@
 # 添加 tap
 brew tap Jimmyzxk/tap
 
+# Homebrew 6+ 若启用了 $HOMEBREW_REQUIRE_TAP_TRUST，需先信任该 tap
+brew trust jimmyzxk/tap
+
 # 安装
 brew install --cask macsoftx
 

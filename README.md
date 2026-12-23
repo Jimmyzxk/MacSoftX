@@ -56,6 +56,8 @@ MIT 协议。没有内购，没有订阅，没有广告，不需要注册账号�
 
 ```bash
 brew tap Jimmyzxk/tap
+# Homebrew 6+ 若启用了第三方 tap 信任校验，先执行：
+brew trust jimmyzxk/tap
 brew install --cask macsoftx
 ```
 

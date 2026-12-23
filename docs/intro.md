@@ -25,6 +25,8 @@ npm 与 RubyGems 的只读扫描会自动使用国内镜像，不改动你的 `~
 
 ```bash
 brew tap Jimmyzxk/tap
+# Homebrew 6+ 若启用了第三方 tap 信任校验，先执行：
+brew trust jimmyzxk/tap
 brew install --cask macsoftx
 ```
 
