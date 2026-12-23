@@ -16,6 +16,16 @@ public struct SoftwareInspectorView: View {
     @State private var copiedName = false
     @State private var copiedCommand = false
 
+    // Homebrew 主动接管状态（支持 --adopt 原地接管 与 --force 覆盖安装）
+    private enum CaskLookupState: Equatable {
+        case idle, loading, matched(CaskMatch), notFound, failed
+    }
+    @State private var caskLookupState: CaskLookupState = .idle
+    @State private var selectedInstallMode: CaskInstallMode = .adopt
+    @State private var isAdopting = false
+    @State private var adoptionOutcome: (path: String, result: UpdateResult)? = nil
+    @State private var scanAdoptMessage: String? = nil
+
     public init(
         appState: AppState,
         inventoryService: InventoryService? = nil,
@@ -50,11 +60,40 @@ public struct SoftwareInspectorView: View {
         .overlay(alignment: .leading) {
             Rectangle().fill(DesignSystem.Colors.hairline).frame(width: 0.5)
         }
-        .onChange(of: payload) { _, _ in
+        .onChange(of: payload) { oldValue, newValue in
             copiedPath = false
             copiedName = false
             copiedCommand = false
+            scanAdoptMessage = nil
+            let newPath = Self.payloadPath(newValue)
+            if newPath == nil || newPath != adoptionOutcome?.path {
+                adoptionOutcome = nil
+            }
+            if Self.payloadPath(oldValue) != newPath {
+                caskLookupState = .idle
+                isAdopting = false
+            }
         }
+        .task(id: inventoryLookupTaskKey) {
+            await loadCaskCandidateIfNeeded()
+        }
+    }
+
+    private static func payloadPath(_ p: AppState.DetailPayload) -> String? {
+        switch p {
+        case .scan(let item): return item.externalId
+        case .inventory(let item): return item.path
+        }
+    }
+
+    private var inventoryLookupTaskKey: String {
+        guard case .inventory(let item) = payload,
+              item.status == .unmanaged,
+              item.kind == .app,
+              let path = item.path else {
+            return ""
+        }
+        return "\(item.id)|\(path)"
     }
 
     // MARK: - 顶栏
@@ -219,6 +258,25 @@ public struct SoftwareInspectorView: View {
                     .disabled(busyElsewhere)
                     .help(primaryActionHelp(item))
 
+                    if item.takesOverWithBrew, let token = item.caskToken {
+                        Button {
+                            Task { await tryAdoptScanItem(item, token: token) }
+                        } label: {
+                            HStack(spacing: 5) {
+                                if isAdopting {
+                                    ProgressView().controlSize(.mini)
+                                    Text("正在尝试原地接管…")
+                                } else {
+                                    Label("尝试原地接管 (--adopt)", systemImage: "shippingbox")
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(InspectorSecondaryButtonStyle())
+                        .disabled(busyElsewhere || isAdopting)
+                        .help("不退出也不重新下载，仅当本地版本与 Cask 完全一致时生效")
+                    }
+
                     if item.takesOverWithBrew, let infoURL = item.infoURL, let url = URL(string: infoURL) {
                         Button {
                             NSWorkspace.shared.open(url)
@@ -230,12 +288,19 @@ public struct SoftwareInspectorView: View {
                         .help(infoURL)
                     }
 
+                    if let scanAdoptMessage {
+                        Text(scanAdoptMessage)
+                            .font(DesignSystem.Typography.meta)
+                            .foregroundStyle(DesignSystem.Colors.warning)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
                     if busyElsewhere {
                         Text("另一项更新正在进行，完成后即可操作")
                             .font(DesignSystem.Typography.meta)
                             .foregroundStyle(DesignSystem.Colors.textTertiary)
                     } else if item.takesOverWithBrew {
-                        Text("应用会先退出，更新后由 Homebrew 接管后续升级")
+                        Text("默认覆盖安装新版本并退出应用；完成后由 Homebrew 接管后续升级")
                             .font(DesignSystem.Typography.meta)
                             .foregroundStyle(DesignSystem.Colors.textTertiary)
                             .multilineTextAlignment(.center)
@@ -365,6 +430,7 @@ public struct SoftwareInspectorView: View {
     @ViewBuilder
     private func inventoryContent(_ item: InventoryItem) -> some View {
         let caskItem = appState.items.first(where: { $0.externalId == item.path && $0.infoURL != nil })
+        let matchedOutcome = (item.path != nil && adoptionOutcome?.path == item.path) ? adoptionOutcome?.result : nil
 
         hero(
             name: item.name,
@@ -378,6 +444,17 @@ public struct SoftwareInspectorView: View {
 
         factsCard(inventoryFacts(item))
 
+        if let outcome = matchedOutcome, outcome.ok {
+            noteCard(
+                symbol: "checkmark.circle.fill",
+                tint: DesignSystem.Colors.success,
+                title: "已由 Homebrew 接管",
+                detail: outcome.message ?? "后续可通过 Homebrew 统一升级与卸载。"
+            )
+        } else if item.status == .unmanaged && item.kind == .app {
+            homebrewTakeoverSection(for: item, failedOutcome: matchedOutcome)
+        }
+
         if let caskItem, let infoURL = caskItem.infoURL, let url = URL(string: infoURL) {
             VStack(spacing: 8) {
                 Button {
@@ -385,11 +462,20 @@ public struct SoftwareInspectorView: View {
                 } label: {
                     Label("打开下载页", systemImage: "safari").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(InspectorPrimaryButtonStyle())
+                .buttonStyle(InspectorSecondaryButtonStyle())
                 .help(infoURL)
                 Text("检测到新版本 \(caskItem.latestVersion ?? "")")
                     .font(DesignSystem.Typography.meta)
                     .foregroundStyle(DesignSystem.Colors.textTertiary)
+            }
+        } else if item.status == .unmanaged && item.kind == .app && matchedOutcome?.ok != true {
+            if let path = item.path {
+                Button {
+                    NSWorkspace.shared.open(URL(fileURLWithPath: path))
+                } label: {
+                    Label("启动并检查更新", systemImage: "arrow.up.forward.app").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(InspectorSecondaryButtonStyle())
             }
         } else if item.status == .unmanaged {
             noteCard(symbol: "hand.raised.fill", tint: DesignSystem.Colors.warning,
@@ -413,6 +499,234 @@ public struct SoftwareInspectorView: View {
 
         if item.status == .unmanaged {
             ignoreMenu(item.ruleItem)
+        }
+    }
+
+    @ViewBuilder
+    private func homebrewTakeoverSection(for item: InventoryItem, failedOutcome: UpdateResult?) -> some View {
+        if BrewPaths.brewPath() == nil {
+            noteCard(
+                symbol: "shippingbox",
+                tint: DesignSystem.Colors.textSecondary,
+                title: "未检测到 Homebrew",
+                detail: "安装 Homebrew 后，可将此应用交由 brew 统一接管更新与卸载。"
+            )
+        } else if let path = item.path, !CaskVersionChecker.isAllowedPath(path) {
+            noteCard(
+                symbol: "folder.badge.questionmark",
+                tint: DesignSystem.Colors.textSecondary,
+                title: "暂不支持接管此位置",
+                detail: "仅支持将位于 /Applications 或 ~/Applications 的应用交由 Homebrew 接管。"
+            )
+        } else {
+            switch caskLookupState {
+            case .idle, .loading:
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.mini)
+                    Text("正在检查对应的 Homebrew Cask…")
+                        .font(DesignSystem.Typography.meta)
+                        .foregroundStyle(DesignSystem.Colors.textSecondary)
+                    Spacer(minLength: 0)
+                }
+                .padding(14)
+                .dsCard(cornerRadius: 12)
+
+            case .matched(let match):
+                let isOutdated = SparkleVersionComparator.compare(match.latestVersion, item.version) == .orderedDescending
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "shippingbox.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Color.accentColor)
+                        Text("可由 Homebrew 接管")
+                            .font(DesignSystem.Typography.bodyBold)
+                            .foregroundStyle(DesignSystem.Colors.textPrimary)
+                        Spacer(minLength: 4)
+                        DSBadge(neutral: match.token, dotColor: EcosystemTheme.color(for: "brew-cask"))
+                    }
+
+                    HStack(spacing: 6) {
+                        if isOutdated {
+                            Text("检测到 Cask 新版本：")
+                                .font(DesignSystem.Typography.meta)
+                                .foregroundStyle(DesignSystem.Colors.textSecondary)
+                            DSVersionTransition(current: item.version, latest: match.latestVersion, compressIfNeeded: true)
+                        } else {
+                            Text("本地 \(item.version) · Cask \(match.latestVersion)")
+                                .font(DesignSystem.Typography.meta)
+                                .monospacedDigit()
+                                .foregroundStyle(DesignSystem.Colors.textSecondary)
+                        }
+                        Spacer(minLength: 0)
+                    }
+
+                    Picker("接管方式", selection: $selectedInstallMode) {
+                        ForEach(CaskInstallMode.allCases) { mode in
+                            Text(mode.shortLabel).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .disabled(isAdopting)
+
+                    Text(selectedInstallMode.detail)
+                        .font(DesignSystem.Typography.meta)
+                        .foregroundStyle(DesignSystem.Colors.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Text(selectedInstallMode.commandDescription(token: match.token))
+                        .font(DesignSystem.Typography.version)
+                        .foregroundStyle(DesignSystem.Colors.textPrimary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(DesignSystem.Colors.field, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                    if let failed = failedOutcome, !failed.ok, let message = failed.message {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(message)
+                                .font(DesignSystem.Typography.meta)
+                                .foregroundStyle(DesignSystem.Colors.error)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if selectedInstallMode == .adopt {
+                                Button("改用覆盖安装 (--force)") {
+                                    selectedInstallMode = .force
+                                }
+                                .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
+                            }
+                        }
+                    }
+
+                    Button {
+                        Task { await adoptInventoryItem(item, match: match, mode: selectedInstallMode) }
+                    } label: {
+                        HStack(spacing: 6) {
+                            if isAdopting {
+                                ProgressView().controlSize(.mini).tint(.white)
+                                Text(selectedInstallMode == .adopt ? "正在原地接管…" : "正在覆盖安装…")
+                            } else {
+                                Label(
+                                    selectedInstallMode == .adopt ? "原地接管" : "覆盖安装并接管",
+                                    systemImage: selectedInstallMode == .adopt ? "shippingbox" : "arrow.down.circle.fill"
+                                )
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(InspectorPrimaryButtonStyle())
+                    .disabled(isAdopting || appState.isUpdatingAll)
+                }
+                .padding(14)
+                .dsTintedCard(Color.accentColor, cornerRadius: 12)
+
+            case .notFound:
+                noteCard(
+                    symbol: "hand.raised.fill",
+                    tint: DesignSystem.Colors.warning,
+                    title: "由应用自己管理更新",
+                    detail: "未在 Homebrew Cask 中找到同名匹配项，可启动它并使用其内置的「检查更新」。"
+                )
+
+            case .failed:
+                VStack(alignment: .leading, spacing: 8) {
+                    noteCard(
+                        symbol: "wifi.exclamationmark",
+                        tint: DesignSystem.Colors.warning,
+                        title: "暂时无法查询 Homebrew Cask",
+                        detail: "请检查网络连接后重试。"
+                    )
+                    Button("重试查询") {
+                        Task { await loadCaskCandidateIfNeeded(force: true) }
+                    }
+                    .buttonStyle(InspectorSecondaryButtonStyle())
+                }
+            }
+        }
+    }
+
+    private func loadCaskCandidateIfNeeded(force: Bool = false) async {
+        guard case .inventory(let item) = payload,
+              item.status == .unmanaged,
+              item.kind == .app,
+              let path = item.path,
+              BrewPaths.brewPath() != nil,
+              CaskVersionChecker.isAllowedPath(path) else {
+            return
+        }
+        if !force, caskLookupState != .idle { return }
+        caskLookupState = .loading
+        do {
+            let match = try await CaskVersionChecker.shared.lookup(appName: item.name, path: path)
+            guard !Task.isCancelled else { return }
+            if let match {
+                selectedInstallMode = CaskInstaller.recommendedMode(localVersion: item.version, caskVersion: match.latestVersion)
+                caskLookupState = .matched(match)
+            } else {
+                caskLookupState = .notFound
+            }
+        } catch {
+            guard !Task.isCancelled else { return }
+            caskLookupState = .failed
+        }
+    }
+
+    private func adoptInventoryItem(_ item: InventoryItem, match: CaskMatch, mode: CaskInstallMode) async {
+        guard let brewPath = BrewPaths.brewPath(), let path = item.path else { return }
+        isAdopting = true
+        adoptionOutcome = nil
+        defer { isAdopting = false }
+        do {
+            let result = try await CaskInstaller.install(
+                token: match.token,
+                appPath: path,
+                mode: mode,
+                brewPath: brewPath
+            )
+            adoptionOutcome = (path: path, result: result)
+            if result.ok {
+                if let inventoryService {
+                    await inventoryService.refresh()
+                    if let updated = inventoryService.items.first(where: { $0.path == path }) {
+                        appState.pendingDetail = .inventory(item: updated)
+                    }
+                }
+                if appState.items.contains(where: { $0.externalId == path }) {
+                    await appState.reloadAll()
+                }
+            }
+        } catch {
+            adoptionOutcome = (path: path, result: UpdateResult(ok: false, message: error.localizedDescription))
+        }
+    }
+
+    private func tryAdoptScanItem(_ item: UpdateItem, token: String) async {
+        guard let brewPath = BrewPaths.brewPath() else {
+            scanAdoptMessage = ProviderError.managerMissing("brew").localizedDescription
+            return
+        }
+        isAdopting = true
+        scanAdoptMessage = nil
+        defer { isAdopting = false }
+        do {
+            let result = try await CaskInstaller.install(
+                token: token,
+                appPath: item.externalId,
+                mode: .adopt,
+                brewPath: brewPath
+            )
+            if result.ok {
+                if let inventoryService {
+                    await inventoryService.refresh()
+                }
+                await appState.reloadAll()
+            } else {
+                scanAdoptMessage = result.message ?? "原地接管失败，请改用上方覆盖安装"
+            }
+        } catch {
+            scanAdoptMessage = error.localizedDescription
         }
     }
 

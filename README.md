@@ -18,7 +18,8 @@ Macsoft X 把这四个渠道收进同一个菜单栏面板。打开就知道哪�
 ### 更新
 
 - 四个渠道一次扫完，每个软件都标出来源
-- **手动安装的应用也能直接更新**。从 Homebrew 的 cask 定义里查到最新版本号做比对，执行 `brew install --cask --force` 装上新版，之后这个应用就归 Homebrew 管了
+- **手动安装的应用也能由 Homebrew 接管**。既可在「待更新」中直接覆盖更新，也可在「全部软件 / 手动安装」详情栏主动检查对应 Homebrew Cask，选择「原地接管（`--adopt`）」或「覆盖安装（`--force`）」交由 Homebrew 统一管理
+- **自身远程一键更新**。启动后静默检查 GitHub Releases 新版本，也可在「设置 → 关于与更新」手动检查，下载后强制校验 SHA256 与签名，原子替换并重启
 - 一键全部更新，或只更新指定的几个
 - 通知只在出现新的可更新项时发，更完一批不会再打扰你
 
@@ -50,6 +51,15 @@ MIT 协议。没有内购，没有订阅，没有广告，不需要注册账号�
 代码全部在 GitHub 上，可以自己审计、自己编译、随意修改。
 
 ## 安装
+
+### 方式一：Homebrew（推荐）
+
+```bash
+brew tap Jimmyzxk/tap
+brew install --cask macsoftx
+```
+
+### 方式二：下载 DMG
 
 从 [Releases](https://github.com/Jimmyzxk/MacSoftX/releases/latest) 下载 `MacsoftX-1.0.4.dmg`，打开后把 Macsoft X 拖进「应用程序」。
 
@@ -101,7 +111,7 @@ swift build -c release
 
 ```bash
 swift build -Xswiftc -warnings-as-errors   # 零警告构建
-swift test                                 # 157 项单元测试
+swift test                                 # 169 项单元测试
 ```
 
 架构与扩展方式见 [CONTRIBUTING.md](CONTRIBUTING.md)，新增一个包管理器只需实现 `UpdateProvider` 协议。

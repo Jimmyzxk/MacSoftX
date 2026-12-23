@@ -1,49 +1,112 @@
 import Foundation
 import AppKit
 
-/// 手动安装应用的直接更新执行器：brew install --cask --force
-public enum CaskInstaller {
+/// Homebrew Cask 接管安装模式
+public enum CaskInstallMode: String, CaseIterable, Identifiable, Sendable {
+    /// 原地接管：保留现有 .app，仅写入 Homebrew Caskroom 管理记录（要求本地内容与 Cask 一致）
+    case adopt
+    /// 覆盖安装：先退出应用，再重新下载安装 Cask 版本并接管后续升级
+    case force
 
-    /// 执行更新（同一代码路径供 UI 与 CLI 复用）
-    /// - Parameters:
-    ///   - item: UpdateItem（需 caskToken 与 externalId 路径）
-    ///   - brewPath: brew 二进制路径
+    public var id: String { rawValue }
+
+    public var flag: String {
+        switch self {
+        case .adopt: return "--adopt"
+        case .force: return "--force"
+        }
+    }
+
+    public var displayName: String {
+        switch self {
+        case .adopt: return "原地接管"
+        case .force: return "覆盖安装"
+        }
+    }
+
+    public var shortLabel: String {
+        "\(displayName) (\(flag))"
+    }
+
+    public var detail: String {
+        switch self {
+        case .adopt:
+            return "保留现有应用文件并建立 Homebrew 管理记录，无需重新下载；仅当本地版本与 Cask 一致时可用。"
+        case .force:
+            return "先退出应用，再通过 Homebrew 重新下载安装最新版本，并交由 Homebrew 接管后续升级。"
+        }
+    }
+
+    public func arguments(token: String) -> [String] {
+        ["install", "--cask", flag, token]
+    }
+
+    public func commandDescription(token: String) -> String {
+        "brew install --cask \(flag) \(token)"
+    }
+}
+
+/// 手动安装应用的 Homebrew Cask 接管与直接更新执行器
+public enum CaskInstaller {
+    public typealias CommandRunner = @Sendable (String, [String], TimeInterval) async throws -> ShellRunner.ShellResult
+
+    private static let tokenPattern = "^[a-z0-9][a-z0-9._-]*$"
+    private static let caskTimeout: TimeInterval = 360
+
+    /// token 会被当作 brew 参数执行，必须限定为 Homebrew cask 的合法命名形态，
+    /// 杜绝以 "-" 开头被解析为 flag（--force 会覆盖安装，放大后果）
+    public static func isValidToken(_ token: String) -> Bool {
+        !token.isEmpty && token.range(of: tokenPattern, options: .regularExpression) != nil
+    }
+
+    /// 根据本地版本与 Cask 版本推荐默认接管模式：
+    /// Cask 更新时默认覆盖升级；版本一致或本地不旧时优先原地接管
+    public static func recommendedMode(localVersion: String, caskVersion: String) -> CaskInstallMode {
+        let local = localVersion.trimmingCharacters(in: .whitespacesAndNewlines)
+        let remote = caskVersion.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !local.isEmpty, local != "?", local != "—", !remote.isEmpty else {
+            return .force
+        }
+        return SparkleVersionComparator.compare(remote, local) == .orderedDescending ? .force : .adopt
+    }
+
+    /// 执行更新（保持既有签名为 UI 与 CLI 默认 --force 路径）
     public static func update(item: UpdateItem, brewPath: String) async throws -> UpdateResult {
-        guard let token = item.caskToken, !token.isEmpty else {
+        try await install(
+            token: item.caskToken ?? "",
+            appPath: item.externalId,
+            mode: .force,
+            brewPath: brewPath
+        )
+    }
+
+    /// 执行指定模式的 Homebrew Cask 接管安装（支持 --adopt 原地接管与 --force 覆盖安装）
+    public static func install(
+        token: String,
+        appPath: String?,
+        mode: CaskInstallMode,
+        brewPath: String,
+        runner: CommandRunner? = nil
+    ) async throws -> UpdateResult {
+        guard !token.isEmpty else {
             return UpdateResult(ok: false, newVersion: nil, message: "缺少 cask token")
         }
-        // token 会被当作 brew 参数执行，必须限定为 Homebrew cask 的合法命名形态，
-        // 杜绝以 "-" 开头被解析为 flag（--force 会覆盖安装，放大后果）
-        guard token.range(of: "^[a-z0-9][a-z0-9._-]*$", options: .regularExpression) != nil else {
+        guard isValidToken(token) else {
             return UpdateResult(ok: false, newVersion: nil, message: "cask token 格式不合法，已拒绝执行")
         }
-        // a) 优雅退出正在运行的应用（bundleIdentifier 匹配）
-        if let path = item.externalId,
-           let bundle = Bundle(url: URL(fileURLWithPath: path)),
-           let bundleId = bundle.bundleIdentifier {
-            let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId)
-            for app in running {
-                // 仅对正在运行的实例发 terminate
-                if !app.isTerminated {
-                    app.terminate()
-                }
-            }
-            // 最多等 5 秒
-            let deadline = Date().addingTimeInterval(5)
-            while Date() < deadline {
-                let still = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).contains(where: { !$0.isTerminated })
-                if !still { break }
-                try? await Task.sleep(nanoseconds: 200_000_000) // 0.2s
-            }
+
+        let exec: CommandRunner = runner ?? { exe, args, timeout in
+            try await ShellRunner.run(exe, arguments: args, timeout: timeout)
         }
 
-        // b) brew install --cask --force token
-        // 超时 360s 而非 900s：绝大多数 cask 更新在 1-2 分钟内完成，少数 cask 会启动自带
-        // GUI 安装器（如 quarkclouddrive 的 --quark-install）并静默挂起，等满 900s 只是让用户白等。
-        let caskTimeout: TimeInterval = 360
+        // 仅在覆盖安装（--force）时优雅退出正在运行的应用；原地接管（--adopt）不打断用户工作
+        if mode == .force, let path = appPath, runner == nil {
+            await terminateRunningAppIfNeeded(at: path)
+        }
+
         let result: ShellRunner.ShellResult
         do {
-            result = try await ShellRunner.run(brewPath, arguments: ["install", "--cask", "--force", token], timeout: caskTimeout)
+            result = try await exec(brewPath, mode.arguments(token: token), caskTimeout)
         } catch let error as ProviderError {
             switch error {
             case .managerMissing:
@@ -52,7 +115,7 @@ public enum CaskInstaller {
                 return UpdateResult(
                     ok: false,
                     newVersion: nil,
-                    message: "更新超时（已等待 \(Int(caskTimeout / 60)) 分钟）。该应用的安装程序可能需要手动交互，请改为从官网或应用内更新。"
+                    message: "操作超时（已等待 \(Int(caskTimeout / 60)) 分钟）。该应用的安装程序可能需要手动交互，请改为从官网或应用内处理。"
                 )
             default:
                 return .commandFailure(error.localizedDescription)
@@ -62,25 +125,80 @@ public enum CaskInstaller {
         }
 
         if result.exitCode == 0 {
-            return UpdateResult(ok: true, newVersion: nil, message: "已通过 Homebrew 更新并接管后续管理")
-        } else {
-            let errorText = result.stderr.isEmpty ? result.stdout : result.stderr
-            // 交接给用户手动更新：多数 cask 更新失败是安装器要求 GUI 交互或需要登录，
-            // 直接倾泻 brew 的整段英文 stderr 对用户无意义（docs/08 §6.6 状态诚实性）
-            let lower = errorText.lowercased()
-            let needsManual = lower.contains("cancel") || lower.contains("gui")
-                || lower.contains("already open") || lower.contains("permission")
-                || lower.contains("login") || lower.contains("password")
-                || lower.contains("cask installation failed")
-            if needsManual {
+            let msg = mode == .adopt
+                ? "已原地接管，后续可通过 Homebrew 统一更新"
+                : "已通过 Homebrew 更新并接管后续管理"
+            return UpdateResult(ok: true, newVersion: nil, message: msg)
+        }
+
+        let errorText = result.stderr.isEmpty ? result.stdout : result.stderr
+        return mapFailure(token: token, mode: mode, exitCode: result.exitCode, errorText: errorText)
+    }
+
+    static func mapFailure(token: String, mode: CaskInstallMode, exitCode: Int32, errorText: String) -> UpdateResult {
+        let lower = errorText.lowercased()
+
+        if mode == .adopt {
+            if lower.contains("already installed") && !lower.contains("already an app at") {
+                return UpdateResult(
+                    ok: true,
+                    newVersion: nil,
+                    message: "\(token) 已被 Homebrew 管理，刷新清单即可同步状态",
+                    debugDescription: errorText
+                )
+            }
+            let adoptMismatch = lower.contains("differs")
+                || lower.contains("different")
+                || lower.contains("not identical")
+                || lower.contains("cannot adopt")
+                || lower.contains("could not adopt")
+                || lower.contains("already an app at")
+                || lower.contains("source and target")
+                || lower.contains("checksum")
+                || lower.contains("sha256")
+            if adoptMismatch {
                 return UpdateResult(
                     ok: false,
                     newVersion: nil,
-                    message: "\(token) 更新未完成，该应用的安装程序可能需要手动确认。请关闭应用后重试，或前往官网下载更新。"
+                    message: "\(token) 本地应用与 Homebrew Cask 当前版本或文件不一致，无法原地接管。请切换为「覆盖安装（--force）」重试。",
+                    debugDescription: errorText
                 )
             }
-            let tail = BrewProvider.extractTail(errorText, maxLines: 6) ?? "brew 返回退出码 \(result.exitCode)"
-            return .commandFailure(tail)
+        }
+
+        // 交接给用户手动更新：多数 cask 更新失败是安装器要求 GUI 交互或需要登录
+        let needsManual = lower.contains("cancel") || lower.contains("gui")
+            || lower.contains("already open") || lower.contains("permission")
+            || lower.contains("login") || lower.contains("password")
+            || lower.contains("cask installation failed")
+        if needsManual {
+            return UpdateResult(
+                ok: false,
+                newVersion: nil,
+                message: "\(token) 接管未完成，该应用的安装程序可能需要手动确认。请关闭应用后重试，或前往官网下载更新。",
+                debugDescription: errorText
+            )
+        }
+
+        let tail = BrewProvider.extractTail(errorText, maxLines: 6) ?? "brew 返回退出码 \(exitCode)"
+        return .commandFailure(tail)
+    }
+
+    private static func terminateRunningAppIfNeeded(at path: String) async {
+        guard let bundle = Bundle(url: URL(fileURLWithPath: path)),
+              let bundleId = bundle.bundleIdentifier else {
+            return
+        }
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId)
+        for app in running where !app.isTerminated {
+            app.terminate()
+        }
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            let still = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId)
+                .contains(where: { !$0.isTerminated })
+            if !still { break }
+            try? await Task.sleep(nanoseconds: 200_000_000)
         }
     }
 }

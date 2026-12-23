@@ -521,6 +521,8 @@ struct UpMacMain {
                 exit(1)
             }
             let token = CommandLine.arguments[idx + 1]
+            let useAdopt = CommandLine.arguments.contains("--adopt")
+            let mode: CaskInstallMode = useAdopt ? .adopt : .force
             let semaphore = DispatchSemaphore(value: 0)
             final class ExitBox: @unchecked Sendable { var code: Int32 = 0 }
             let box = ExitBox()
@@ -543,9 +545,8 @@ struct UpMacMain {
                         }
                         return nil
                     }()
-                    let item = UpdateItem(providerId: "apps", name: token, currentVersion: "?", kind: .app, externalId: matchedPath, caskToken: token)
                     do {
-                        let result = try await CaskInstaller.update(item: item, brewPath: brewPath)
+                        let result = try await CaskInstaller.install(token: token, appPath: matchedPath, mode: mode, brewPath: brewPath)
                         let out: [String: Any] = ["ok": result.ok, "message": result.message ?? ""]
                         if let data = try? JSONSerialization.data(withJSONObject: out), let str = String(data: data, encoding: .utf8) { print(str) }
                         box.code = result.ok ? 0 : 1

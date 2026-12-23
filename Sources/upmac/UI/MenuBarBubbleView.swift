@@ -10,6 +10,7 @@ import AppKit
 /// - 交给应用自更新 / 已打开下载页（handoff）保持中性色，绝不标「已更新」。
 public struct MenuBarBubbleView: View {
     @ObservedObject var appState: AppState
+    @ObservedObject private var selfUpdate = SelfUpdateService.shared
     @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -97,6 +98,31 @@ public struct MenuBarBubbleView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: DesignSystem.Spacing.m) {
             statusHeader
+
+            if let release = selfUpdate.availableRelease {
+                Button {
+                    WindowManager.openOrFocusSettingsWindow(openWindow: openWindow)
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.down.circle.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color.accentColor)
+                        Text("Macsoft X v\(release.version) 可用")
+                            .font(DesignSystem.Typography.meta.weight(.semibold))
+                            .foregroundStyle(DesignSystem.Colors.textPrimary)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        Text("前往更新")
+                            .font(DesignSystem.Typography.meta.weight(.semibold))
+                            .foregroundStyle(Color.accentColor)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .dsTintedCard(Color.accentColor, cornerRadius: 9)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
 
             if !appState.lastErrors.isEmpty && !appState.items.isEmpty && !errorBannerHidden {
                 errorBanner

@@ -10,7 +10,9 @@ public struct SettingsView: View {
     @StateObject private var launchHelper = LaunchAtLoginHelper()
     @StateObject private var extraDirsHelper = ExtraScanDirsHelper()
     @State private var copiedMasCommand: Bool = false
+    @State private var copiedBrewInstallCommand: Bool = false
     @ObservedObject private var masInstaller = MasInstallService.shared
+    @ObservedObject private var selfUpdate = SelfUpdateService.shared
     @EnvironmentObject private var appState: AppState
 
     public init() {}
@@ -312,24 +314,185 @@ public struct SettingsView: View {
     }
 
     private var aboutSection: some View {
-        SettingsSection(title: "关于", systemImage: "info.circle") {
+        SettingsSection(title: "关于与更新", systemImage: "info.circle") {
             HStack(spacing: 14) {
                 BrandAppIconView(size: 52)
                 VStack(alignment: .leading, spacing: 3) {
                     BrandWordmark(fontSize: 16)
-                    Text("软件更新中心")
+                    Text("软件更新中心 · 当前版本 \(AppVersion.short)")
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textSecondary)
                 }
                 Spacer()
-                Text("版本 \(AppVersion.short)")
-                    .font(DesignSystem.Typography.version)
-                    .foregroundStyle(DesignSystem.Colors.textSecondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Capsule(style: .continuous).fill(DesignSystem.Colors.field))
+                Button {
+                    Task { await selfUpdate.checkForUpdates(silent: false) }
+                } label: {
+                    if case .checking = selfUpdate.state {
+                        HStack(spacing: 4) {
+                            ProgressView().controlSize(.mini)
+                            Text("检查中…")
+                        }
+                    } else {
+                        Text("检查更新")
+                    }
+                }
+                .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
+                .disabled(selfUpdate.isBusy)
             }
             .padding(SettingsMetrics.rowPadding)
+
+            selfUpdateStatusRow
+
+            DSHairline(leadingInset: SettingsMetrics.rowPadding)
+
+            HStack(spacing: 8) {
+                Text("brew install --cask jimmyzxk/tap/macsoftx")
+                    .font(DesignSystem.Typography.version)
+                    .foregroundStyle(DesignSystem.Colors.textSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                Spacer(minLength: 8)
+                Button(copiedBrewInstallCommand ? "已复制" : "复制") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString("brew install --cask jimmyzxk/tap/macsoftx", forType: .string)
+                    copiedBrewInstallCommand = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                        copiedBrewInstallCommand = false
+                    }
+                }
+                .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
+            }
+            .padding(.horizontal, SettingsMetrics.rowPadding)
+            .padding(.vertical, 10)
+        }
+    }
+
+    @ViewBuilder
+    private var selfUpdateStatusRow: some View {
+        switch selfUpdate.state {
+        case .idle:
+            EmptyView()
+
+        case .checking:
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.mini)
+                Text("正在从 GitHub Releases 检查新版本…")
+                    .font(DesignSystem.Typography.meta)
+                    .foregroundStyle(DesignSystem.Colors.textSecondary)
+            }
+            .padding(.horizontal, SettingsMetrics.rowPadding)
+            .padding(.bottom, 12)
+
+        case .upToDate(let checkedAt):
+            SettingsStatusLine(
+                symbol: "checkmark.circle.fill",
+                text: "已是最新版本（检查于 \(checkedAt.formatted(date: .omitted, time: .shortened))）",
+                tint: DesignSystem.Colors.success
+            )
+            .padding(.horizontal, SettingsMetrics.rowPadding)
+            .padding(.bottom, 12)
+
+        case .available(let release):
+            let eligibility = SelfUpdateService.installEligibility()
+            let canInstall: Bool = {
+                if case .eligible = eligibility, release.sha256 != nil { return true }
+                return false
+            }()
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.down.circle.fill")
+                        .foregroundStyle(Color.accentColor)
+                    Text("发现新版本 v\(release.version)")
+                        .font(DesignSystem.Typography.bodyBold)
+                        .foregroundStyle(DesignSystem.Colors.textPrimary)
+                    Spacer()
+                    Button("查看说明") {
+                        NSWorkspace.shared.open(release.htmlURL)
+                    }
+                    .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
+                    Button("一键更新并重启") {
+                        Task { await selfUpdate.downloadAndInstall(release, appState: appState) }
+                    }
+                    .buttonStyle(DSCapsuleButtonStyle(kind: .prominent))
+                    .disabled(!canInstall || appState.isUpdatingAll)
+                }
+                if case .unsupported(let reason) = eligibility {
+                    SettingsStatusLine(symbol: "info.circle", text: reason, tint: DesignSystem.Colors.warning)
+                } else if release.sha256 == nil {
+                    SettingsStatusLine(symbol: "exclamationmark.triangle.fill", text: "未检测到 SHA256 校验值，请前往 Release 页面手动下载", tint: DesignSystem.Colors.warning)
+                } else {
+                    Text("下载后自动校验 SHA256 与签名，完成后原子替换并重启应用")
+                        .font(DesignSystem.Typography.meta)
+                        .foregroundStyle(DesignSystem.Colors.textSecondary)
+                }
+            }
+            .padding(12)
+            .dsTintedCard(Color.accentColor, cornerRadius: 10)
+            .padding(.horizontal, SettingsMetrics.rowPadding)
+            .padding(.bottom, 12)
+
+        case .downloading(let release, let progress):
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("正在下载 Macsoft X v\(release.version)…")
+                        .font(DesignSystem.Typography.meta.weight(.medium))
+                        .foregroundStyle(DesignSystem.Colors.textPrimary)
+                    Spacer()
+                    Text("\(Int(progress * 100))%")
+                        .font(DesignSystem.Typography.version)
+                        .foregroundStyle(DesignSystem.Colors.textSecondary)
+                        .monospacedDigit()
+                }
+                ProgressView(value: progress)
+                    .progressViewStyle(.linear)
+            }
+            .padding(.horizontal, SettingsMetrics.rowPadding)
+            .padding(.bottom, 12)
+
+        case .verifying(let release):
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.mini)
+                Text("正在校验 v\(release.version) 安装包 SHA256…")
+                    .font(DesignSystem.Typography.meta)
+                    .foregroundStyle(DesignSystem.Colors.textSecondary)
+            }
+            .padding(.horizontal, SettingsMetrics.rowPadding)
+            .padding(.bottom, 12)
+
+        case .installing(let release):
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.mini)
+                Text("正在校验签名并准备重启安装 v\(release.version)…")
+                    .font(DesignSystem.Typography.meta)
+                    .foregroundStyle(DesignSystem.Colors.textSecondary)
+            }
+            .padding(.horizontal, SettingsMetrics.rowPadding)
+            .padding(.bottom, 12)
+
+        case .error(let message, let release):
+            VStack(alignment: .leading, spacing: 6) {
+                SettingsStatusLine(symbol: "exclamationmark.triangle.fill", text: message, tint: DesignSystem.Colors.error)
+                HStack(spacing: 8) {
+                    if let release {
+                        Button("重试更新") {
+                            Task { await selfUpdate.downloadAndInstall(release, appState: appState) }
+                        }
+                        .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
+                        Button("打开 Release 页面") {
+                            NSWorkspace.shared.open(release.htmlURL)
+                        }
+                        .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
+                    } else {
+                        Button("重试检查") {
+                            Task { await selfUpdate.checkForUpdates(silent: false) }
+                        }
+                        .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
+                    }
+                }
+            }
+            .padding(.horizontal, SettingsMetrics.rowPadding)
+            .padding(.bottom, 12)
         }
     }
 

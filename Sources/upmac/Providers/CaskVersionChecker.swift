@@ -202,13 +202,15 @@ private actor AsyncSemaphore {
     }
 }
 
-// MARK: - CaskVersionChecker（内存+独立文件 12h 缓存、5s 超时、并发上限6）
+// MARK: - CaskVersionChecker（内存+独立文件 12h 缓存、未命中 1h 内存负缓存、5s 超时、并发上限6）
 public actor CaskVersionChecker {
     public static let shared = CaskVersionChecker()
     private let semaphore = AsyncSemaphore(6)
     private var memoryCache: [String: CaskCacheEntry] = [:]
+    private var negativeCache: [String: TimeInterval] = [:]
     private var fileCacheLoaded = false
     private let cacheValidity: TimeInterval = 12 * 3600
+    private let negativeCacheValidity: TimeInterval = 3600
 
     private let session: URLSession
     private let cachePath: String
@@ -220,35 +222,70 @@ public actor CaskVersionChecker {
 
     // MARK: - 公开：为某应用获取 CaskMatch（命中才返回）
     public func fetch(for app: ScannedApp) async throws -> CaskMatch? {
-        let key = app.path // key=app 路径（按任务要求）
+        try await lookup(appName: app.name, path: app.path, includeFileStem: false)
+    }
+
+    /// 按应用名称与路径查找匹配的 Homebrew Cask（交互式查询可兼容本地化显示名与 .app 文件名）
+    public func lookup(appName: String, path: String, includeFileStem: Bool = true) async throws -> CaskMatch? {
+        let key = path
         // 安全护栏 a：仅处理 /Applications 与 ~/Applications
-        guard Self.isAllowedPath(app.path) else { return nil }
+        guard Self.isAllowedPath(path) else { return nil }
+        let now = Date().timeIntervalSince1970
+
         // 1. 内存缓存 12h 内直接返回（token 为空视为未命中，需重新抓取以回填 token）
-        if let entry = memoryCache[key], !entry.token.isEmpty, Date().timeIntervalSince1970 - entry.checkedAt < cacheValidity {
+        if let entry = memoryCache[key], !entry.token.isEmpty, now - entry.checkedAt < cacheValidity {
             return CaskMatch(latestVersion: entry.latestVersion, homepage: entry.homepage, token: entry.token)
         }
+        if let missedAt = negativeCache[key], now - missedAt < negativeCacheValidity {
+            return nil
+        }
+
         // 2. 文件缓存懒加载
         if !fileCacheLoaded {
             loadFileCacheIntoMemory()
             fileCacheLoaded = true
-            if let entry = memoryCache[key], !entry.token.isEmpty, Date().timeIntervalSince1970 - entry.checkedAt < cacheValidity {
+            if let entry = memoryCache[key], !entry.token.isEmpty, now - entry.checkedAt < cacheValidity {
                 return CaskMatch(latestVersion: entry.latestVersion, homepage: entry.homepage, token: entry.token)
             }
         }
-        // 3. 网络请求（限流 6）
+
+        // 3. 构建去重的名称与候选 token（交互式接管时兼顾中文显示名如「微信」与英文包名 WeChat.app）
+        let fileStem = URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
+        var names: [String] = []
+        let sources = includeFileStem ? [appName, fileStem] : [appName]
+        for candidate in sources {
+            let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty && !names.contains(trimmed) {
+                names.append(trimmed)
+            }
+        }
+        var tokens: [String] = []
+        for n in names {
+            for t in CaskToken.candidateTokens(for: n) where !tokens.contains(t) {
+                tokens.append(t)
+            }
+        }
+        guard !tokens.isEmpty else { return nil }
+
+        // 4. 网络请求（限流 6）
         await semaphore.wait()
         // 双重检查：等待期间可能已被其他任务写入
-        if let entry = memoryCache[key], !entry.token.isEmpty, Date().timeIntervalSince1970 - entry.checkedAt < cacheValidity {
+        let afterWait = Date().timeIntervalSince1970
+        if let entry = memoryCache[key], !entry.token.isEmpty, afterWait - entry.checkedAt < cacheValidity {
             await semaphore.signal()
             return CaskMatch(latestVersion: entry.latestVersion, homepage: entry.homepage, token: entry.token)
         }
-        let tokens = CaskToken.candidateTokens(for: app.name)
+        if let missedAt = negativeCache[key], afterWait - missedAt < negativeCacheValidity {
+            await semaphore.signal()
+            return nil
+        }
+
         var found: CaskMatch? = nil
         var failure: Error?
         for token in tokens {
             do {
                 try Task.checkCancellation()
-                if let match = try await fetchToken(token, localAppName: app.name) {
+                if let match = try await fetchToken(token, localAppNames: names) {
                     found = match
                     break
                 }
@@ -259,22 +296,25 @@ public actor CaskVersionChecker {
         }
         await semaphore.signal()
         if found == nil, let failure { throw failure }
+        let recordedAt = Date().timeIntervalSince1970
         if let match = found {
-            let entry = CaskCacheEntry(latestVersion: match.latestVersion, homepage: match.homepage, token: match.token, checkedAt: Date().timeIntervalSince1970)
+            negativeCache.removeValue(forKey: key)
+            let entry = CaskCacheEntry(latestVersion: match.latestVersion, homepage: match.homepage, token: match.token, checkedAt: recordedAt)
             memoryCache[key] = entry
             persistEntry(key: key, entry: entry)
             return match
         }
+        negativeCache[key] = recordedAt
         return nil
     }
 
     // MARK: - Token 网络请求（5s 超时）
-    private func fetchToken(_ token: String, localAppName: String) async throws -> CaskMatch? {
+    private func fetchToken(_ token: String, localAppNames: [String]) async throws -> CaskMatch? {
         guard !token.isEmpty else { return nil }
         guard let url = URL(string: "https://formulae.brew.sh/api/cask/\(token).json") else { return nil }
         var request = URLRequest(url: url)
         request.timeoutInterval = 5
-        request.setValue("MacsoftX/1.0", forHTTPHeaderField: "User-Agent")
+        request.setValue("MacsoftX/\(AppVersion.short)", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         if http.statusCode == 404 { return nil }
@@ -282,7 +322,12 @@ public actor CaskVersionChecker {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let version = json["version"] as? String, !version.trimmingCharacters(in: .whitespaces).isEmpty,
               json["artifacts"] is [[String: Any]] else { throw ProviderError.parsingFailed(token) }
-        return CaskJSONParser.parse(data: data, localAppName: localAppName, token: token)
+        for name in localAppNames {
+            if let match = CaskJSONParser.parse(data: data, localAppName: name, token: token) {
+                return match
+            }
+        }
+        return nil
     }
 
     // MARK: - 安全护栏：路径校验（仅 /Applications 与 ~/Applications）
@@ -326,6 +371,7 @@ public actor CaskVersionChecker {
     // 测试辅助：清空内存缓存
     public func clearMemoryCache() {
         memoryCache.removeAll()
+        negativeCache.removeAll()
         fileCacheLoaded = false
     }
 }

@@ -33,6 +33,7 @@ public enum SortOrder: String, CaseIterable, Identifiable {
 public struct CockpitView: View {
     @ObservedObject public var appState: AppState
     @StateObject private var inventoryService: InventoryService
+    @ObservedObject private var selfUpdate = SelfUpdateService.shared
 
     @State private var selectedTab: NavigationTab = .scan
     @State private var searchText: String = ""
@@ -187,6 +188,7 @@ public struct CockpitView: View {
             }
         }
         .task {
+            selfUpdate.scheduleInitialCheckIfNeeded()
             await inventoryService.ensureLoaded()
         }
         .alert("有更新正在进行", isPresented: $appState.pendingQuitConfirmation) {
@@ -294,6 +296,34 @@ public struct CockpitView: View {
 
     private var sidebarFooter: some View {
         VStack(spacing: 0) {
+            if let release = selfUpdate.availableRelease {
+                Button {
+                    WindowManager.openOrFocusSettingsWindow(openWindow: openWindow)
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.down.circle.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color.accentColor)
+                        Text("发现新版 v\(release.version)")
+                            .font(DesignSystem.Typography.meta.weight(.semibold))
+                            .foregroundStyle(Color.accentColor)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundStyle(Color.accentColor.opacity(0.8))
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(height: 28)
+                    .dsTintedCard(Color.accentColor, cornerRadius: 8)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 10)
+                .padding(.bottom, 8)
+                .help("打开设置并一键更新 Macsoft X")
+            }
+
             DSHairline()
                 .padding(.horizontal, 14)
             HStack(spacing: 8) {

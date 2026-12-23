@@ -3,9 +3,10 @@ set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CASK_TEMPLATE="${PROJECT_DIR}/packaging/macsoftx.rb"
+GENERATED_CASK="${PROJECT_DIR}/build/macsoftx.rb"
 
 usage() {
-    echo "用法: bash Scripts/release.sh <版本号>  (例如: 1.0.0)" >&2
+    echo "用法: bash Scripts/release.sh <版本号>  (例如: 1.0.4)" >&2
     exit 1
 }
 
@@ -19,7 +20,7 @@ VERSION="$1"
 if ! [[ "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
     echo "错误：版本号格式不合法，应为 x.y.z" >&2
     exit 1
-fi
+}
 
 echo "==> 校验 git 工作区是否干净..."
 # 忽略构建产物（build/ 与 .build/）避免 DMG/二进制干扰发布校验
@@ -59,24 +60,22 @@ if [ ! -f "${CASK_TEMPLATE}" ]; then
     exit 1
 fi
 
-echo "==> 更新 cask 模板: ${CASK_TEMPLATE}"
-# 使用备份后缀兼容 macOS sed
-sed -i '' "s/{{VERSION}}/${VERSION}/g" "${CASK_TEMPLATE}" 2>/dev/null || sed -i "s/{{VERSION}}/${VERSION}/g" "${CASK_TEMPLATE}"
-sed -i '' "s/{{SHA256}}/${SHA256}/g" "${CASK_TEMPLATE}" 2>/dev/null || sed -i "s/{{SHA256}}/${SHA256}/g" "${CASK_TEMPLATE}"
+echo "==> 生成 Cask 文件: ${GENERATED_CASK}（保持模板干净）"
+cp "${CASK_TEMPLATE}" "${GENERATED_CASK}"
+sed -i '' "s/{{VERSION}}/${VERSION}/g" "${GENERATED_CASK}" 2>/dev/null || sed -i "s/{{VERSION}}/${VERSION}/g" "${GENERATED_CASK}"
+sed -i '' "s/{{SHA256}}/${SHA256}/g" "${GENERATED_CASK}" 2>/dev/null || sed -i "s/{{SHA256}}/${SHA256}/g" "${GENERATED_CASK}"
 
 echo ""
-echo "==> 本地构建与模板更新完成"
+echo "==> 本地构建与 Cask 生成完成"
 echo "    DMG: ${DMG_PATH}"
 echo "    SHA256: ${SHA256}"
-echo "    Cask: ${CASK_TEMPLATE}"
+echo "    Cask: ${GENERATED_CASK}"
 echo ""
-echo "==> 后续需手动执行（需 GitHub 账号与 tap 仓库）："
+echo "==> 后续发布步骤："
 echo "    1. git tag v${VERSION} && git push origin v${VERSION}"
-echo "    2. gh release create v${VERSION} \"${DMG_PATH}\" --title \"v${VERSION}\" --notes \"Macsoft X ${VERSION}\""
-echo "       # 或手动在 GitHub 创建 Release 并上传 DMG"
-echo "    3. 将更新后的 ${CASK_TEMPLATE} 提交到 homebrew-tap 仓库："
-echo "       git -C <tap-repo> add Casks/macsoftx.rb && git -C <tap-repo> commit -m \"macsoftx ${VERSION}\" && git -C <tap-repo> push"
-echo "    4. 验证：brew tap <ORG>/tap && brew install --cask macsoftx --no-quarantine"
-echo ""
-echo "    TODO: 将 <ORG> 替换为实际 GitHub 组织名，URL 中的 <ORG>/macsoftx 亦需同步替换"
+echo "    2. gh release create v${VERSION} \"${DMG_PATH}\" --title \"Macsoft X ${VERSION}\" --notes \"Macsoft X ${VERSION}\""
+echo "    3. 将 ${GENERATED_CASK} 更新至 Jimmyzxk/homebrew-tap 的 Casks/macsoftx.rb 并推送："
+echo "       cp \"${GENERATED_CASK}\" <homebrew-tap-repo>/Casks/macsoftx.rb"
+echo "       git -C <homebrew-tap-repo> add Casks/macsoftx.rb && git -C <homebrew-tap-repo> commit -m \"macsoftx ${VERSION}\" && git -C <homebrew-tap-repo> push"
+echo "    4. 验证：brew update && brew info --cask jimmyzxk/tap/macsoftx"
 echo "==> 完成"

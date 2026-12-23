@@ -1,0 +1,107 @@
+import XCTest
+import CryptoKit
+@testable import upmac
+
+final class SelfUpdateTests: XCTestCase {
+
+    func testVersionNormalizationAndComparison() {
+        XCTAssertEqual(SelfUpdateParser.normalizeVersion("v1.0.5"), "1.0.5")
+        XCTAssertEqual(SelfUpdateParser.normalizeVersion(" V1.2.3 "), "1.2.3")
+        XCTAssertEqual(SelfUpdateParser.normalizeVersion("1.0.4"), "1.0.4")
+
+        XCTAssertTrue(SelfUpdateParser.isNewer(remote: "v1.0.5", current: "1.0.4"))
+        XCTAssertFalse(SelfUpdateParser.isNewer(remote: "v1.0.4", current: "1.0.4"))
+        XCTAssertFalse(SelfUpdateParser.isNewer(remote: "v1.0.3", current: "1.0.4"))
+        XCTAssertFalse(SelfUpdateParser.isNewer(remote: "v1.0.5", current: "0.0.0"))
+    }
+
+    func testURLAllowlist() {
+        XCTAssertTrue(SelfUpdateParser.isAllowedDownloadURL(URL(string: "https://github.com/Jimmyzxk/MacSoftX/releases/download/v1.0.5/MacsoftX-1.0.5.dmg")!))
+        XCTAssertTrue(SelfUpdateParser.isAllowedDownloadURL(URL(string: "https://objects.githubusercontent.com/some/path")!))
+        XCTAssertFalse(SelfUpdateParser.isAllowedDownloadURL(URL(string: "http://github.com/Jimmyzxk/MacSoftX/releases/download/v1.0.5/MacsoftX-1.0.5.dmg")!))
+        XCTAssertFalse(SelfUpdateParser.isAllowedDownloadURL(URL(string: "https://github.com.evil.com/file.dmg")!))
+        XCTAssertFalse(SelfUpdateParser.isAllowedDownloadURL(URL(string: "https://evil.example/file.dmg")!))
+
+        XCTAssertTrue(SelfUpdateParser.isAllowedHTMLURL(URL(string: "https://github.com/Jimmyzxk/MacSoftX/releases/tag/v1.0.5")!))
+        XCTAssertFalse(SelfUpdateParser.isAllowedHTMLURL(URL(string: "https://objects.githubusercontent.com/x")!))
+    }
+
+    func testExtractSHA256FromDigestAndBody() {
+        let hex = "d6b3be015843abeab1c97e2928274aa60bbfe4894e4791f17a7573c44034a6e7"
+        XCTAssertEqual(SelfUpdateParser.extractSHA256(digest: "sha256:\(hex.uppercased())", body: nil), hex)
+        XCTAssertEqual(SelfUpdateParser.extractSHA256(digest: nil, body: "SHA256：`\(hex)`"), hex)
+        XCTAssertEqual(SelfUpdateParser.extractSHA256(digest: nil, body: "SHA256: \(hex)"), hex)
+        XCTAssertNil(SelfUpdateParser.extractSHA256(digest: "sha256:short", body: "no hash here"))
+    }
+
+    func testParseLatestReleasePayload() throws {
+        let hex = "d6b3be015843abeab1c97e2928274aa60bbfe4894e4791f17a7573c44034a6e7"
+        let json = """
+        {
+          "tag_name": "v1.0.5",
+          "html_url": "https://github.com/Jimmyzxk/MacSoftX/releases/tag/v1.0.5",
+          "body": "## 校验\\nSHA256：`\(hex)`",
+          "draft": false,
+          "prerelease": false,
+          "assets": [
+            {
+              "name": "MacsoftX-1.0.5.dmg",
+              "size": 3052964,
+              "digest": "sha256:\(hex)",
+              "browser_download_url": "https://github.com/Jimmyzxk/MacSoftX/releases/download/v1.0.5/MacsoftX-1.0.5.dmg"
+            }
+          ]
+        }
+        """
+        let info = try SelfUpdateParser.parseLatestRelease(data: Data(json.utf8))
+        XCTAssertEqual(info.version, "1.0.5")
+        XCTAssertEqual(info.tagName, "v1.0.5")
+        XCTAssertEqual(info.dmgName, "MacsoftX-1.0.5.dmg")
+        XCTAssertEqual(info.expectedSize, 3052964)
+        XCTAssertEqual(info.sha256, hex)
+
+        let draftJSON = """
+        {"tag_name":"v1.0.6","html_url":"https://github.com/Jimmyzxk/MacSoftX/releases/tag/v1.0.6","draft":true,"prerelease":false,"assets":[]}
+        """
+        XCTAssertThrowsError(try SelfUpdateParser.parseLatestRelease(data: Data(draftJSON.utf8)))
+
+        let untrustedAssetJSON = """
+        {
+          "tag_name": "v1.0.6",
+          "html_url": "https://github.com/Jimmyzxk/MacSoftX/releases/tag/v1.0.6",
+          "draft": false,
+          "prerelease": false,
+          "assets": [
+            {"name": "MacsoftX-1.0.6.dmg", "size": 100, "browser_download_url": "https://evil.example/MacsoftX-1.0.6.dmg"}
+          ]
+        }
+        """
+        XCTAssertThrowsError(try SelfUpdateParser.parseLatestRelease(data: Data(untrustedAssetJSON.utf8)))
+    }
+
+    func testComputeSHA256MatchesCryptoKit() throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("upmac-sha-test-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let payload = Data("Macsoft X self-update integrity check".utf8)
+        try payload.write(to: tmp)
+        let expected = SHA256.hash(data: payload).map { String(format: "%02x", $0) }.joined()
+        XCTAssertEqual(try SelfUpdateParser.computeSHA256(fileURL: tmp), expected)
+    }
+
+    @MainActor
+    func testInstallEligibility() throws {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("upmac-elig-\(UUID().uuidString)", isDirectory: true)
+        let appURL = dir.appendingPathComponent("Macsoft X.app", isDirectory: true)
+        let binURL = dir.appendingPathComponent("upmac")
+        try fm.createDirectory(at: appURL, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+
+        XCTAssertEqual(SelfUpdateService.installEligibility(bundleURL: appURL, fileManager: fm), .eligible(targetURL: appURL.standardizedFileURL))
+        if case .unsupported = SelfUpdateService.installEligibility(bundleURL: binURL, fileManager: fm) {
+            // expected
+        } else {
+            XCTFail("非 .app 二进制应返回 .unsupported")
+        }
+    }
+}
