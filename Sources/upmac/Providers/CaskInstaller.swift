@@ -135,8 +135,37 @@ public enum CaskInstaller {
         return mapFailure(token: token, mode: mode, exitCode: result.exitCode, errorText: errorText)
     }
 
+    /// 剔除 ANSI 转义码并提取最有价值的几行错误摘要
+    static func cleanErrorSummary(_ text: String, maxLines: Int = 4) -> String? {
+        let stripped = text.replacingOccurrences(
+            of: "\\u{001B}\\[[0-9;]*[A-Za-z]",
+            with: "",
+            options: .regularExpression
+        )
+        let lines = stripped
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && !$0.hasPrefix("==>") }
+        guard !lines.isEmpty else { return nil }
+        let errorLines = lines.filter { $0.localizedCaseInsensitiveContains("error:") }
+        if !errorLines.isEmpty {
+            return errorLines.suffix(maxLines).joined(separator: "\n")
+        }
+        return lines.suffix(maxLines).joined(separator: "\n")
+    }
+
     static func mapFailure(token: String, mode: CaskInstallMode, exitCode: Int32, errorText: String) -> UpdateResult {
         let lower = errorText.lowercased()
+        let concise = cleanErrorSummary(errorText) ?? "brew 返回退出码 \(exitCode)"
+
+        if lower.contains("untrusted tap") {
+            return UpdateResult(
+                ok: false,
+                newVersion: nil,
+                message: "来源 tap 未受信任，请先在终端运行 brew trust 后重试。",
+                debugDescription: errorText
+            )
+        }
 
         if mode == .adopt {
             if lower.contains("already installed") && !lower.contains("already an app at") {
@@ -156,17 +185,31 @@ public enum CaskInstaller {
                 || lower.contains("source and target")
                 || lower.contains("checksum")
                 || lower.contains("sha256")
+                || lower.contains("not a valid")
+                || lower.contains("existing")
             if adoptMismatch {
                 return UpdateResult(
                     ok: false,
                     newVersion: nil,
-                    message: "\(token) 本地应用与 Homebrew Cask 当前版本或文件不一致，无法原地接管。请切换为「覆盖安装（--force）」重试。",
+                    message: "\(token) 本地应用与 Homebrew Cask 版本或文件不一致，无法原地接管。请切换为「覆盖安装（--force）」重试。",
                     debugDescription: errorText
                 )
             }
         }
 
-        // 交接给用户手动更新：多数 cask 更新失败是安装器要求 GUI 交互或需要登录
+        let needsSudo = lower.contains("a password is required")
+            || lower.contains("terminal is required to read the password")
+            || lower.contains("no tty present")
+            || lower.contains("sudo:")
+        if needsSudo {
+            return UpdateResult(
+                ok: false,
+                newVersion: nil,
+                message: "\(token) 需要管理员密码，请在终端执行：\(mode.commandDescription(token: token))",
+                debugDescription: errorText
+            )
+        }
+
         let needsManual = lower.contains("cancel") || lower.contains("gui")
             || lower.contains("already open") || lower.contains("permission")
             || lower.contains("login") || lower.contains("password")
@@ -175,13 +218,36 @@ public enum CaskInstaller {
             return UpdateResult(
                 ok: false,
                 newVersion: nil,
-                message: "\(token) 接管未完成，该应用的安装程序可能需要手动确认。请关闭应用后重试，或前往官网下载更新。",
+                message: "\(token) 接管未完成（可能需要关闭应用或手动确认）：\(concise)",
                 debugDescription: errorText
             )
         }
 
-        let tail = BrewProvider.extractTail(errorText, maxLines: 6) ?? "brew 返回退出码 \(exitCode)"
-        return .commandFailure(tail)
+        let isNetworkError = lower.contains("could not resolve host")
+            || lower.contains("failed to connect")
+            || lower.contains("curl:")
+            || lower.contains("timed out")
+            || lower.contains("empty reply from server")
+            || lower.contains("connection reset")
+            || lower.contains("ssl certificate")
+            || lower.contains("tls")
+            || lower.contains("download failed")
+        if isNetworkError {
+            return UpdateResult(
+                ok: false,
+                newVersion: nil,
+                message: "\(token) 下载失败（网络问题）：\(concise)",
+                debugDescription: errorText
+            )
+        }
+
+        // 如实展示 Homebrew 真实报错，不再统一误报为“网络错误”
+        return UpdateResult(
+            ok: false,
+            newVersion: nil,
+            message: "\(token) 接管失败：\(concise)",
+            debugDescription: errorText
+        )
     }
 
     private static func terminateRunningAppIfNeeded(at path: String) async {

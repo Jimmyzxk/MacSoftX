@@ -5,10 +5,23 @@ public struct CaskMatch: Sendable, Equatable {
     public let latestVersion: String
     public let homepage: String?
     public let token: String
-    public init(latestVersion: String, homepage: String?, token: String) {
+    /// 是否为 .pkg 安装包 Cask（Homebrew 不支持对 .pkg 原地 --adopt，且通常需要管理员密码）
+    public let isPkgInstaller: Bool
+    /// 若经 uninstall.quit 校验命中本地 Bundle ID，记录于此
+    public let matchedBundleId: String?
+
+    public init(
+        latestVersion: String,
+        homepage: String?,
+        token: String,
+        isPkgInstaller: Bool = false,
+        matchedBundleId: String? = nil
+    ) {
         self.latestVersion = latestVersion
         self.homepage = homepage
         self.token = token
+        self.isPkgInstaller = isPkgInstaller
+        self.matchedBundleId = matchedBundleId
     }
 }
 
@@ -60,6 +73,20 @@ public enum CaskToken {
         return candidates
     }
 
+    /// 交互式接管查询候选 token：在基础候选外追加常见 `-desktop` / `-app` 变体
+    /// （如 OpenCode -> opencode-desktop，Tailscale -> tailscale-app）
+    public static func expandedCandidateTokens(for appName: String) -> [String] {
+        var candidates = candidateTokens(for: appName)
+        guard let base = candidates.first else { return [] }
+        for suffix in ["desktop", "app"] {
+            let expanded = "\(base)-\(suffix)"
+            if !base.hasSuffix("-\(suffix)") && !candidates.contains(expanded) {
+                candidates.append(expanded)
+            }
+        }
+        return candidates
+    }
+
     /// 本地应用名归一化用于 artifacts 校验（大小写不敏感、去 .app）
     public static func normalizeAppName(_ name: String) -> String {
         var n = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -70,13 +97,52 @@ public enum CaskToken {
 
 // MARK: - Cask JSON 解析（纯函数，便于单测）
 public enum CaskJSONParser {
-    /// 解析 cask JSON，校验 artifacts 匹配后返回 CaskMatch
+    /// 提取 artifacts 中的 uninstall.quit Bundle ID 集合（小写去重），用于防误配与 .pkg 精确匹配
+    public static func extractQuitBundleIds(from artifacts: [[String: Any]]) -> Set<String> {
+        var ids = Set<String>()
+        for artifact in artifacts {
+            guard let uninstallList = artifact["uninstall"] as? [[String: Any]] else { continue }
+            for entry in uninstallList {
+                if let quit = entry["quit"] as? String {
+                    let trimmed = quit.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    if !trimmed.isEmpty { ids.insert(trimmed) }
+                } else if let quits = entry["quit"] as? [String] {
+                    for quit in quits {
+                        let trimmed = quit.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        if !trimmed.isEmpty { ids.insert(trimmed) }
+                    }
+                }
+            }
+        }
+        return ids
+    }
+
+    /// 判断 artifacts 是否声明了 .pkg 安装包
+    public static func hasPkgArtifact(in artifacts: [[String: Any]]) -> Bool {
+        for artifact in artifacts {
+            if let pkgs = artifact["pkg"] as? [Any], !pkgs.isEmpty {
+                return true
+            }
+            if let pkgStr = artifact["pkg"] as? String, !pkgStr.isEmpty {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// 解析 cask JSON，校验 artifacts（及可选 localBundleId 防误配）后返回 CaskMatch
     /// - Parameters:
     ///   - data: cask/<token>.json 原始 data
     ///   - localAppName: 本地应用名（如 "Google Chrome"）
     ///   - token: 命中的 cask token（调用方传入，用于回填 CaskMatch.token）
+    ///   - localBundleId: 本地应用 CFBundleIdentifier（用于避免 Telegram Desktop 误配 Telegram for macOS，并支持匹配 .pkg Cask）
     /// - Returns: 命中则 CaskMatch，否则 nil
-    public static func parse(data: Data, localAppName: String, token: String? = nil) -> CaskMatch? {
+    public static func parse(
+        data: Data,
+        localAppName: String,
+        token: String? = nil,
+        localBundleId: String? = nil
+    ) -> CaskMatch? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         guard let versionRaw = json["version"] as? String, !versionRaw.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
         let version = versionRaw.split(separator: ",").first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? versionRaw
@@ -86,16 +152,27 @@ public enum CaskJSONParser {
         let resolvedToken = (json["token"] as? String) ?? token ?? ""
 
         // artifacts 校验：无字段则保守不命中，防误报
-        guard let artifacts = json["artifacts"] as? [[String: Any]] else { return nil }
-        // artifacts 可能为空数组 -> 不命中
-        if artifacts.isEmpty { return nil }
+        guard let artifacts = json["artifacts"] as? [[String: Any]], !artifacts.isEmpty else { return nil }
+
+        let normLocalBundle = localBundleId?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        let hasLocalBundle = normLocalBundle.map { !$0.isEmpty } ?? false
+        let quitBundleIds = extractQuitBundleIds(from: artifacts)
+
+        // Bundle ID 强一致校验：若双方都有标识但不一致，绝对拒绝（防止覆盖错误应用）
+        if hasLocalBundle, let bid = normLocalBundle, !quitBundleIds.isEmpty, !quitBundleIds.contains(bid) {
+            return nil
+        }
+
+        // 1. 优先匹配 .app artifact 名称
         let localNorm = CaskToken.normalizeAppName(localAppName)
-        var matched = false
+        var matchedApp = false
         for artifact in artifacts {
-            if let apps = artifact["app"] as? [String] {
+            if let apps = artifact["app"] as? [Any] {
                 for entry in apps {
-                    if CaskToken.normalizeAppName(entry) == localNorm {
-                        matched = true
+                    if let name = entry as? String, CaskToken.normalizeAppName(name) == localNorm {
+                        matchedApp = true
                         break
                     }
                 }
@@ -103,13 +180,36 @@ public enum CaskJSONParser {
             // 有的 cask 将 app 写作字符串而非数组（容错）
             if let appStr = artifact["app"] as? String {
                 if CaskToken.normalizeAppName(appStr) == localNorm {
-                    matched = true
+                    matchedApp = true
                 }
             }
-            if matched { break }
+            if matchedApp { break }
         }
-        if !matched { return nil }
-        return CaskMatch(latestVersion: version, homepage: homepage, token: resolvedToken)
+        if matchedApp {
+            return CaskMatch(
+                latestVersion: version,
+                homepage: homepage,
+                token: resolvedToken,
+                isPkgInstaller: false,
+                matchedBundleId: (hasLocalBundle && quitBundleIds.contains(normLocalBundle!)) ? localBundleId : nil
+            )
+        }
+
+        // 2. .pkg 安装包 Cask：无 app 字段时，仅在 localBundleId 与 uninstall.quit 精确匹配时才命中
+        if hasLocalBundle,
+           let bid = normLocalBundle,
+           hasPkgArtifact(in: artifacts),
+           quitBundleIds.contains(bid) {
+            return CaskMatch(
+                latestVersion: version,
+                homepage: homepage,
+                token: resolvedToken,
+                isPkgInstaller: true,
+                matchedBundleId: localBundleId
+            )
+        }
+
+        return nil
     }
 
 
@@ -175,13 +275,17 @@ public enum VersionSpanChecker {
     }
 }
 
-// MARK: - 缓存 Entry（含 token）
+// MARK: - 缓存 Entry（含 token / pkg 标识 / schemaVersion）
 private struct CaskCacheEntry: Codable, Sendable {
     let latestVersion: String
     let homepage: String?
     let token: String
     let checkedAt: TimeInterval
+    let isPkgInstaller: Bool
+    let matchedBundleId: String?
 }
+
+private let currentCaskCacheSchemaVersion = 2
 
 // MARK: - 并发限流信号量（上限 6，渐进式后台）
 private actor AsyncSemaphore {
@@ -222,19 +326,53 @@ public actor CaskVersionChecker {
 
     // MARK: - 公开：为某应用获取 CaskMatch（命中才返回）
     public func fetch(for app: ScannedApp) async throws -> CaskMatch? {
-        try await lookup(appName: app.name, path: app.path, includeFileStem: false)
+        try await lookup(appName: app.name, path: app.path, bundleId: app.bundleId, includeFileStem: false, expandSuffixes: false)
     }
 
-    /// 按应用名称与路径查找匹配的 Homebrew Cask（交互式查询可兼容本地化显示名与 .app 文件名）
-    public func lookup(appName: String, path: String, includeFileStem: Bool = true) async throws -> CaskMatch? {
+    /// 生成面向用户的查询错误说明（不笼统提示“网络错误”）
+    public static func describeError(_ error: Error) -> String {
+        if let urlError = error as? URLError {
+            switch urlError.code {
+            case .timedOut: return "查询超时（formulae.brew.sh 响应过慢）"
+            case .notConnectedToInternet: return "当前无网络连接"
+            case .cannotFindHost, .dnsLookupFailed: return "域名解析失败（formulae.brew.sh）"
+            case .cannotConnectToHost, .networkConnectionLost: return "与 formulae.brew.sh 连接中断"
+            case .secureConnectionFailed: return "TLS 安全连接失败"
+            case .badServerResponse: return "Homebrew API 返回异常状态"
+            default: return "请求失败：\(urlError.localizedDescription)"
+            }
+        }
+        if let providerError = error as? ProviderError {
+            return providerError.localizedDescription
+        }
+        return error.localizedDescription
+    }
+
+    /// 按应用名称、路径与 Bundle ID 查找匹配的 Homebrew Cask
+    public func lookup(
+        appName: String,
+        path: String,
+        bundleId: String? = nil,
+        includeFileStem: Bool = true,
+        expandSuffixes: Bool = true
+    ) async throws -> CaskMatch? {
         let key = path
         // 安全护栏 a：仅处理 /Applications 与 ~/Applications
         guard Self.isAllowedPath(path) else { return nil }
         let now = Date().timeIntervalSince1970
 
-        // 1. 内存缓存 12h 内直接返回（token 为空视为未命中，需重新抓取以回填 token）
-        if let entry = memoryCache[key], !entry.token.isEmpty, now - entry.checkedAt < cacheValidity {
-            return CaskMatch(latestVersion: entry.latestVersion, homepage: entry.homepage, token: entry.token)
+        // 1. 内存缓存 12h 内直接返回（若缓存记录的 bundleId 与当前不同则跳过）
+        if let entry = memoryCache[key],
+           !entry.token.isEmpty,
+           now - entry.checkedAt < cacheValidity,
+           Self.bundleCompatible(cached: entry.matchedBundleId, local: bundleId) {
+            return CaskMatch(
+                latestVersion: entry.latestVersion,
+                homepage: entry.homepage,
+                token: entry.token,
+                isPkgInstaller: entry.isPkgInstaller,
+                matchedBundleId: entry.matchedBundleId
+            )
         }
         if let missedAt = negativeCache[key], now - missedAt < negativeCacheValidity {
             return nil
@@ -244,12 +382,21 @@ public actor CaskVersionChecker {
         if !fileCacheLoaded {
             loadFileCacheIntoMemory()
             fileCacheLoaded = true
-            if let entry = memoryCache[key], !entry.token.isEmpty, now - entry.checkedAt < cacheValidity {
-                return CaskMatch(latestVersion: entry.latestVersion, homepage: entry.homepage, token: entry.token)
+            if let entry = memoryCache[key],
+               !entry.token.isEmpty,
+               now - entry.checkedAt < cacheValidity,
+               Self.bundleCompatible(cached: entry.matchedBundleId, local: bundleId) {
+                return CaskMatch(
+                    latestVersion: entry.latestVersion,
+                    homepage: entry.homepage,
+                    token: entry.token,
+                    isPkgInstaller: entry.isPkgInstaller,
+                    matchedBundleId: entry.matchedBundleId
+                )
             }
         }
 
-        // 3. 构建去重的名称与候选 token（交互式接管时兼顾中文显示名如「微信」与英文包名 WeChat.app）
+        // 3. 构建去重的名称与候选 token（交互式接管时兼容中文显示名与 -desktop/-app 后缀）
         let fileStem = URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
         var names: [String] = []
         let sources = includeFileStem ? [appName, fileStem] : [appName]
@@ -261,7 +408,8 @@ public actor CaskVersionChecker {
         }
         var tokens: [String] = []
         for n in names {
-            for t in CaskToken.candidateTokens(for: n) where !tokens.contains(t) {
+            let list = expandSuffixes ? CaskToken.expandedCandidateTokens(for: n) : CaskToken.candidateTokens(for: n)
+            for t in list where !tokens.contains(t) {
                 tokens.append(t)
             }
         }
@@ -271,9 +419,18 @@ public actor CaskVersionChecker {
         await semaphore.wait()
         // 双重检查：等待期间可能已被其他任务写入
         let afterWait = Date().timeIntervalSince1970
-        if let entry = memoryCache[key], !entry.token.isEmpty, afterWait - entry.checkedAt < cacheValidity {
+        if let entry = memoryCache[key],
+           !entry.token.isEmpty,
+           afterWait - entry.checkedAt < cacheValidity,
+           Self.bundleCompatible(cached: entry.matchedBundleId, local: bundleId) {
             await semaphore.signal()
-            return CaskMatch(latestVersion: entry.latestVersion, homepage: entry.homepage, token: entry.token)
+            return CaskMatch(
+                latestVersion: entry.latestVersion,
+                homepage: entry.homepage,
+                token: entry.token,
+                isPkgInstaller: entry.isPkgInstaller,
+                matchedBundleId: entry.matchedBundleId
+            )
         }
         if let missedAt = negativeCache[key], afterWait - missedAt < negativeCacheValidity {
             await semaphore.signal()
@@ -285,7 +442,7 @@ public actor CaskVersionChecker {
         for token in tokens {
             do {
                 try Task.checkCancellation()
-                if let match = try await fetchToken(token, localAppNames: names) {
+                if let match = try await fetchToken(token, localAppNames: names, localBundleId: bundleId) {
                     found = match
                     break
                 }
@@ -299,7 +456,14 @@ public actor CaskVersionChecker {
         let recordedAt = Date().timeIntervalSince1970
         if let match = found {
             negativeCache.removeValue(forKey: key)
-            let entry = CaskCacheEntry(latestVersion: match.latestVersion, homepage: match.homepage, token: match.token, checkedAt: recordedAt)
+            let entry = CaskCacheEntry(
+                latestVersion: match.latestVersion,
+                homepage: match.homepage,
+                token: match.token,
+                checkedAt: recordedAt,
+                isPkgInstaller: match.isPkgInstaller,
+                matchedBundleId: match.matchedBundleId
+            )
             memoryCache[key] = entry
             persistEntry(key: key, entry: entry)
             return match
@@ -308,26 +472,55 @@ public actor CaskVersionChecker {
         return nil
     }
 
-    // MARK: - Token 网络请求（5s 超时）
-    private func fetchToken(_ token: String, localAppNames: [String]) async throws -> CaskMatch? {
+    private static func bundleCompatible(cached: String?, local: String?) -> Bool {
+        guard let c = cached?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !c.isEmpty,
+              let l = local?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !l.isEmpty else {
+            return true
+        }
+        return c == l
+    }
+
+    // MARK: - Token 网络请求（8s 超时 + 瞬时网络错误重试 1 次）
+    private func fetchToken(_ token: String, localAppNames: [String], localBundleId: String?) async throws -> CaskMatch? {
         guard !token.isEmpty else { return nil }
         guard let url = URL(string: "https://formulae.brew.sh/api/cask/\(token).json") else { return nil }
         var request = URLRequest(url: url)
-        request.timeoutInterval = 5
+        request.timeoutInterval = 8
         request.setValue("MacsoftX/\(AppVersion.short)", forHTTPHeaderField: "User-Agent")
-        let (data, response) = try await session.data(for: request)
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch let urlError as URLError where Self.isTransientNetworkError(urlError) {
+            try Task.checkCancellation()
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            (data, response) = try await session.data(for: request)
+        }
+
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         if http.statusCode == 404 { return nil }
-        guard (200...299).contains(http.statusCode) else { throw URLError(.badServerResponse) }
+        guard (200...299).contains(http.statusCode) else {
+            throw ProviderError.commandFailed("Homebrew API 返回 HTTP \(http.statusCode)")
+        }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let version = json["version"] as? String, !version.trimmingCharacters(in: .whitespaces).isEmpty,
               json["artifacts"] is [[String: Any]] else { throw ProviderError.parsingFailed(token) }
         for name in localAppNames {
-            if let match = CaskJSONParser.parse(data: data, localAppName: name, token: token) {
+            if let match = CaskJSONParser.parse(data: data, localAppName: name, token: token, localBundleId: localBundleId) {
                 return match
             }
         }
         return nil
+    }
+
+    private static func isTransientNetworkError(_ error: URLError) -> Bool {
+        switch error.code {
+        case .timedOut, .networkConnectionLost, .cannotConnectToHost, .dnsLookupFailed, .secureConnectionFailed:
+            return true
+        default:
+            return false
+        }
     }
 
     // MARK: - 安全护栏：路径校验（仅 /Applications 与 ~/Applications）
@@ -344,15 +537,24 @@ public actor CaskVersionChecker {
         let json = StateStore.read(at: cachePath)
         guard let dict = json["caskCache"] as? [String: [String: Any]] else { return }
         for (k, v) in dict {
+            // 跳过旧版无 Bundle ID 校验的缓存项（如早期误配的 telegram）
+            guard (v["schemaVersion"] as? Int) == currentCaskCacheSchemaVersion else { continue }
             guard let ver = v["latestVersion"] as? String,
                   let checked = v["checkedAt"] as? TimeInterval else { continue }
             let homepage = v["homepage"] as? String
             let token = v["token"] as? String ?? ""
-            // 旧缓存无 token 视为过期，强制重新抓取以回填 token
+            let isPkg = v["isPkgInstaller"] as? Bool ?? false
+            let matchedBundleId = v["matchedBundleId"] as? String
             if token.isEmpty { continue }
-            // 过期不导入内存（但保留文件，下次覆盖）
             if Date().timeIntervalSince1970 - checked < cacheValidity {
-                memoryCache[k] = CaskCacheEntry(latestVersion: ver, homepage: homepage, token: token, checkedAt: checked)
+                memoryCache[k] = CaskCacheEntry(
+                    latestVersion: ver,
+                    homepage: homepage,
+                    token: token,
+                    checkedAt: checked,
+                    isPkgInstaller: isPkg,
+                    matchedBundleId: matchedBundleId
+                )
             }
         }
     }
@@ -360,8 +562,15 @@ public actor CaskVersionChecker {
     private func persistEntry(key: String, entry: CaskCacheEntry) {
         StateStore.update(at: cachePath) { root in
             var cache = root["caskCache"] as? [String: [String: Any]] ?? [:]
-            var dict: [String: Any] = ["latestVersion": entry.latestVersion, "checkedAt": entry.checkedAt, "token": entry.token]
+            var dict: [String: Any] = [
+                "latestVersion": entry.latestVersion,
+                "checkedAt": entry.checkedAt,
+                "token": entry.token,
+                "schemaVersion": currentCaskCacheSchemaVersion,
+                "isPkgInstaller": entry.isPkgInstaller
+            ]
             if let hp = entry.homepage { dict["homepage"] = hp }
+            if let bid = entry.matchedBundleId { dict["matchedBundleId"] = bid }
             cache = cache.filter { entry.checkedAt - ($0.value["checkedAt"] as? Double ?? 0) < cacheValidity }
             cache[key] = dict
             root["caskCache"] = cache

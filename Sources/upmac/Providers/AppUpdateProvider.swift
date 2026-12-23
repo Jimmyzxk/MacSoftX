@@ -111,10 +111,10 @@ public final class AppUpdateProvider: UpdateProvider, @unchecked Sendable {
     // MARK: - Brew 受管 Cask 单次探测（超时 30s，失败返回空）
     private static func loadBrewManagedCasks() async -> (tokens: Set<String>, paths: Set<String>) {
         guard let brewPath = BrewPaths.brewPath() else { return (Set(), Set()) }
-        // 优先尝试 brew list --cask --json=v2（任务指定），失败回退 brew list --json --versions
+        // Homebrew 6 已移除 brew list --cask --json=v2，优先使用 brew list --json --versions
         let attempts: [[String]] = [
-            ["list", "--cask", "--json=v2"],
-            ["list", "--json", "--versions"]
+            ["list", "--json", "--versions"],
+            ["list", "--cask", "--json=v2"]
         ]
         for args in attempts {
             if let result = try? await ShellRunner.run(brewPath, arguments: args, timeout: 30),

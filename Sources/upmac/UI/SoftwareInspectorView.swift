@@ -18,9 +18,10 @@ public struct SoftwareInspectorView: View {
 
     // Homebrew 主动接管状态（支持 --adopt 原地接管 与 --force 覆盖安装）
     private enum CaskLookupState: Equatable {
-        case idle, loading, matched(CaskMatch), notFound, failed
+        case idle, loading, matched(CaskMatch), notFound, failed(String)
     }
     @State private var caskLookupState: CaskLookupState = .idle
+    @State private var loadedLookupKey: String = ""
     @State private var selectedInstallMode: CaskInstallMode = .adopt
     @State private var isAdopting = false
     @State private var adoptionOutcome: (path: String, result: UpdateResult)? = nil
@@ -71,6 +72,7 @@ public struct SoftwareInspectorView: View {
             }
             if Self.payloadPath(oldValue) != newPath {
                 caskLookupState = .idle
+                loadedLookupKey = ""
                 isAdopting = false
             }
         }
@@ -533,12 +535,14 @@ public struct SoftwareInspectorView: View {
 
             case .matched(let match):
                 let isOutdated = SparkleVersionComparator.compare(match.latestVersion, item.version) == .orderedDescending
+                let versionsDiffer = SparkleVersionComparator.compare(match.latestVersion, item.version) != .orderedSame
+                let effectiveMode: CaskInstallMode = match.isPkgInstaller ? .force : selectedInstallMode
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 8) {
                         Image(systemName: "shippingbox.fill")
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Color.accentColor)
-                        Text("可由 Homebrew 接管")
+                        Text(match.isPkgInstaller ? "可由 Homebrew 接管 (.pkg)" : "可由 Homebrew 接管")
                             .font(DesignSystem.Typography.bodyBold)
                             .foregroundStyle(DesignSystem.Colors.textPrimary)
                         Spacer(minLength: 4)
@@ -560,30 +564,50 @@ public struct SoftwareInspectorView: View {
                         Spacer(minLength: 0)
                     }
 
-                    Picker("接管方式", selection: $selectedInstallMode) {
-                        ForEach(CaskInstallMode.allCases) { mode in
-                            Text(mode.shortLabel).tag(mode)
+                    if match.isPkgInstaller {
+                        Text("此 Cask 为 .pkg 安装包，不支持 --adopt 原地接管；且安装时通常需要管理员密码，推荐复制下方命令在终端执行。")
+                            .font(DesignSystem.Typography.meta)
+                            .foregroundStyle(DesignSystem.Colors.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Picker("接管方式", selection: $selectedInstallMode) {
+                            ForEach(CaskInstallMode.allCases) { mode in
+                                Text(mode.shortLabel).tag(mode)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .disabled(isAdopting)
+
+                        Text(selectedInstallMode.detail)
+                            .font(DesignSystem.Typography.meta)
+                            .foregroundStyle(DesignSystem.Colors.textTertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        if selectedInstallMode == .adopt && versionsDiffer {
+                            Text("注意：当前本地版本（\(item.version)）与 Cask（\(match.latestVersion)）不一致，--adopt 通常会失败，建议改用「覆盖安装（--force）」。")
+                                .font(DesignSystem.Typography.meta)
+                                .foregroundStyle(DesignSystem.Colors.warning)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .disabled(isAdopting)
 
-                    Text(selectedInstallMode.detail)
-                        .font(DesignSystem.Typography.meta)
-                        .foregroundStyle(DesignSystem.Colors.textTertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    Text(selectedInstallMode.commandDescription(token: match.token))
-                        .font(DesignSystem.Typography.version)
-                        .foregroundStyle(DesignSystem.Colors.textPrimary)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(DesignSystem.Colors.field, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    HStack(alignment: .top, spacing: 8) {
+                        Text(effectiveMode.commandDescription(token: match.token))
+                            .font(DesignSystem.Typography.version)
+                            .foregroundStyle(DesignSystem.Colors.textPrimary)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        copyButton(copied: copiedCommand) {
+                            copy(effectiveMode.commandDescription(token: match.token))
+                            flash($copiedCommand)
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(DesignSystem.Colors.field, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
                     if let failed = failedOutcome, !failed.ok, let message = failed.message {
                         VStack(alignment: .leading, spacing: 6) {
@@ -591,7 +615,8 @@ public struct SoftwareInspectorView: View {
                                 .font(DesignSystem.Typography.meta)
                                 .foregroundStyle(DesignSystem.Colors.error)
                                 .fixedSize(horizontal: false, vertical: true)
-                            if selectedInstallMode == .adopt {
+                                .textSelection(.enabled)
+                            if !match.isPkgInstaller && selectedInstallMode == .adopt {
                                 Button("改用覆盖安装 (--force)") {
                                     selectedInstallMode = .force
                                 }
@@ -601,16 +626,16 @@ public struct SoftwareInspectorView: View {
                     }
 
                     Button {
-                        Task { await adoptInventoryItem(item, match: match, mode: selectedInstallMode) }
+                        Task { await adoptInventoryItem(item, match: match, mode: effectiveMode) }
                     } label: {
                         HStack(spacing: 6) {
                             if isAdopting {
                                 ProgressView().controlSize(.mini).tint(.white)
-                                Text(selectedInstallMode == .adopt ? "正在原地接管…" : "正在覆盖安装…")
+                                Text(effectiveMode == .adopt ? "正在原地接管…" : "正在覆盖安装…")
                             } else {
                                 Label(
-                                    selectedInstallMode == .adopt ? "原地接管" : "覆盖安装并接管",
-                                    systemImage: selectedInstallMode == .adopt ? "shippingbox" : "arrow.down.circle.fill"
+                                    effectiveMode == .adopt ? "原地接管" : "覆盖安装并接管",
+                                    systemImage: effectiveMode == .adopt ? "shippingbox" : "arrow.down.circle.fill"
                                 )
                             }
                         }
@@ -630,13 +655,13 @@ public struct SoftwareInspectorView: View {
                     detail: "未在 Homebrew Cask 中找到同名匹配项，可启动它并使用其内置的「检查更新」。"
                 )
 
-            case .failed:
+            case .failed(let detail):
                 VStack(alignment: .leading, spacing: 8) {
                     noteCard(
                         symbol: "wifi.exclamationmark",
                         tint: DesignSystem.Colors.warning,
-                        title: "暂时无法查询 Homebrew Cask",
-                        detail: "请检查网络连接后重试。"
+                        title: "查询 Homebrew Cask 失败",
+                        detail: detail
                     )
                     Button("重试查询") {
                         Task { await loadCaskCandidateIfNeeded(force: true) }
@@ -656,20 +681,29 @@ public struct SoftwareInspectorView: View {
               CaskVersionChecker.isAllowedPath(path) else {
             return
         }
-        if !force, caskLookupState != .idle { return }
+        let key = inventoryLookupTaskKey
+        // 直接按 key 判重，避免 .task(id:) 先于 .onChange 触发时误跳过新选中应用
+        if !force, loadedLookupKey == key, caskLookupState != .idle { return }
+        loadedLookupKey = key
         caskLookupState = .loading
         do {
-            let match = try await CaskVersionChecker.shared.lookup(appName: item.name, path: path)
-            guard !Task.isCancelled else { return }
+            let match = try await CaskVersionChecker.shared.lookup(
+                appName: item.name,
+                path: path,
+                bundleId: item.bundleId
+            )
+            guard !Task.isCancelled, loadedLookupKey == key else { return }
             if let match {
-                selectedInstallMode = CaskInstaller.recommendedMode(localVersion: item.version, caskVersion: match.latestVersion)
+                selectedInstallMode = match.isPkgInstaller
+                    ? .force
+                    : CaskInstaller.recommendedMode(localVersion: item.version, caskVersion: match.latestVersion)
                 caskLookupState = .matched(match)
             } else {
                 caskLookupState = .notFound
             }
         } catch {
-            guard !Task.isCancelled else { return }
-            caskLookupState = .failed
+            guard !Task.isCancelled, loadedLookupKey == key else { return }
+            caskLookupState = .failed(CaskVersionChecker.describeError(error))
         }
     }
 

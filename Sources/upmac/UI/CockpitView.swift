@@ -373,7 +373,7 @@ public struct CockpitView: View {
         case .allSoftware:
             if inventoryService.isLoading { return "正在整理软件清单…" }
             if showOnlyManualInstall {
-                return "不经包管理器安装的应用，由应用自身负责更新"
+                return "点选应用，在右侧检测是否可由 Homebrew 接管"
             }
             return "\(inventoryService.appCount) 个应用 · \(inventoryService.cliCount) 个命令行工具 · 覆盖 \(inventoryService.coveredSourcesCount) 个来源"
         case .cleanup:

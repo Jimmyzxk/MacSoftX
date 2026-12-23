@@ -50,24 +50,38 @@ public struct InventoryRowView: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
 
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(EcosystemTheme.color(for: item.sourceId))
-                        .frame(width: DesignSystem.Spacing.dotSize, height: DesignSystem.Spacing.dotSize)
-                    Text(item.sourceDisplayName)
-                        .font(DesignSystem.Typography.meta)
-                        .foregroundStyle(DesignSystem.Colors.textSecondary)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                    if let path = item.path {
-                        Text("·")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(EcosystemTheme.color(for: item.sourceId))
+                            .frame(width: DesignSystem.Spacing.dotSize, height: DesignSystem.Spacing.dotSize)
+                        Text(item.sourceDisplayName)
                             .font(DesignSystem.Typography.meta)
-                            .foregroundStyle(DesignSystem.Colors.textTertiary)
-                        Text(Self.abbreviated(path))
-                            .font(DesignSystem.Typography.meta)
-                            .foregroundStyle(DesignSystem.Colors.textTertiary)
+                            .foregroundStyle(DesignSystem.Colors.textSecondary)
                             .lineLimit(1)
-                            .truncationMode(.middle)
+                            .fixedSize(horizontal: true, vertical: false)
+                        if let path = item.path {
+                            Text("·")
+                                .font(DesignSystem.Typography.meta)
+                                .foregroundStyle(DesignSystem.Colors.textTertiary)
+                            Text(Self.abbreviated(path))
+                                .font(DesignSystem.Typography.meta)
+                                .foregroundStyle(DesignSystem.Colors.textTertiary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .frame(minWidth: 96, alignment: .leading)
+                        }
+                    }
+
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(EcosystemTheme.color(for: item.sourceId))
+                            .frame(width: DesignSystem.Spacing.dotSize, height: DesignSystem.Spacing.dotSize)
+                        Text(item.sourceDisplayName)
+                            .font(DesignSystem.Typography.meta)
+                            .foregroundStyle(DesignSystem.Colors.textSecondary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                 }
             }
@@ -126,7 +140,7 @@ public struct InventoryRowView: View {
                 .help("检测到新版本 \(caskLatestVersion ?? "")，在详情中查看下载页")
         } else if item.status == .unmanaged {
             DSBadge("手动安装", color: DesignSystem.Colors.warning, systemImage: "hand.raised.fill")
-                .help("此类应用由自身携带的更新器管理，Macsoft X 无法代查更新")
+                .help("点选可在右侧检测是否支持由 Homebrew 接管")
         } else {
             DSBadge(neutral: "受管", dotColor: DesignSystem.Colors.success)
                 .help("由 \(item.sourceDisplayName) 管理，可在「待更新」中统一升级")
