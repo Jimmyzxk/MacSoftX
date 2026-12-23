@@ -61,7 +61,7 @@ brew install --cask macsoftx
 
 ### 方式二：下载 DMG
 
-从 [Releases](https://github.com/Jimmyzxk/MacSoftX/releases/latest) 下载 `MacsoftX-1.0.4.dmg`，打开后把 Macsoft X 拖进「应用程序」。
+从 [Releases](https://github.com/Jimmyzxk/MacSoftX/releases/latest) 下载 `MacsoftX-1.0.5.dmg`，打开后把 Macsoft X 拖进「应用程序」。
 
 需要 **macOS 15 或更高**。
 
