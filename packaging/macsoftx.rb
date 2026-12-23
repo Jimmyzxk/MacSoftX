@@ -16,6 +16,8 @@ cask "macsoftx" do
 
   app "Macsoft X.app"
 
+  uninstall quit: "io.github.jimmyzxk.macsoftx"
+
   zap trash: [
     "~/Library/Application Support/upmac",
     "~/Library/Preferences/io.github.jimmyzxk.macsoftx.plist",

@@ -610,23 +610,40 @@ final class QuitDelegate: NSObject, NSApplicationDelegate {
     /// 自更新已完成子进程清理并拉起替换脚本时置位，允许立即返回 .terminateNow 避免嵌套 RunLoop 死锁
     static var skipTerminationCleanup = false
     private var cleaningUp = false
+    private var hasReplied = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppearanceManager.shared.apply()
+    }
+
+    private func replyToTerminateIfNeeded(_ sender: NSApplication) {
+        guard !hasReplied else { return }
+        hasReplied = true
+        sender.reply(toApplicationShouldTerminate: true)
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if Self.skipTerminationCleanup {
             return .terminateNow
         }
-        if !cleaningUp {
-            cleaningUp = true
-            Self.state?.stopScheduling()
-            Task.detached {
-                await ShellRunner.terminateAllActive()
-                DispatchQueue.main.async {
-                    sender.reply(toApplicationShouldTerminate: true)
-                }
+        if cleaningUp {
+            // 用户再次触发退出时立即放行，避免二次挂起
+            hasReplied = true
+            return .terminateNow
+        }
+        cleaningUp = true
+        hasReplied = false
+        Self.state?.stopScheduling()
+        Task.detached { [weak self] in
+            await ShellRunner.terminateAllActive()
+            DispatchQueue.main.async {
+                self?.replyToTerminateIfNeeded(sender)
+            }
+        }
+        // 2 秒兜底回复，确保任何子进程异常都不会把退出卡死 24 秒
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2.0) { [weak self] in
+            DispatchQueue.main.async {
+                self?.replyToTerminateIfNeeded(sender)
             }
         }
         return .terminateLater

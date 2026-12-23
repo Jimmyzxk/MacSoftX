@@ -199,29 +199,36 @@ public final class SelfUpdateService: ObservableObject {
     private var didAutoCheck = false
     private let maxDownloadBytes: Int64 = 200 * 1024 * 1024
 
+    public static let homebrewTapName = "jimmyzxk/tap"
     public static let homebrewTapTarget = "jimmyzxk/tap/macsoftx"
 
-    /// 常量脚本正文（Homebrew 托管版）：等待旧进程退出后执行 brew upgrade --cask 并重启，保持 Caskroom 一致
+    /// 常量脚本正文（Homebrew 托管版）：仅刷新自身 tap 并带 HOMEBREW_NO_AUTO_UPDATE 升级，避免全量 brew update 长时间卡住
     private static let brewUpgradeScript = """
     pid="$1"
     brew="$2"
     target="$3"
     app="$4"
     log="$5"
+    tap="$6"
+    mkdir -p "$(dirname "$log")" 2>/dev/null || true
     i=0
     while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 75 ]; do
         sleep 0.2
         i=$((i + 1))
     done
     if kill -0 "$pid" 2>/dev/null; then
+        echo "[$(date)] Timed out waiting for pid=$pid to exit" >> "$log" 2>&1 || true
         exit 1
     fi
-    echo "[$(date)] Upgrading $target via $brew" >> "$log" 2>&1 || true
-    "$brew" update --quiet >> "$log" 2>&1 || true
-    if "$brew" upgrade --cask "$target" >> "$log" 2>&1; then
+    echo "[$(date)] Updating tap $tap and upgrading $target via $brew" >> "$log" 2>&1 || true
+    "$brew" update --quiet "$tap" >> "$log" 2>&1 || true
+    HOMEBREW_NO_AUTO_UPDATE=1 "$brew" upgrade --cask "$target" >> "$log" 2>&1
+    rc=$?
+    echo "[$(date)] brew upgrade exit=$rc" >> "$log" 2>&1 || true
+    if [ "$rc" -eq 0 ]; then
         /usr/bin/xattr -dr com.apple.quarantine "$app" 2>/dev/null || true
     fi
-    /usr/bin/open "$app"
+    /usr/bin/open "$app" >> "$log" 2>&1 || true
     """
 
     /// 常量脚本正文（独立 DMG 版）：所有动态参数严格经位置参数 $1..$4 传入，绝不做字符串插值
@@ -403,7 +410,8 @@ public final class SelfUpdateService: ObservableObject {
                 brewPath,
                 tapTarget,
                 targetURL.path,
-                logPath
+                logPath,
+                Self.homebrewTapName
             ]
             helper.standardOutput = FileHandle.nullDevice
             helper.standardError = FileHandle.nullDevice
@@ -413,12 +421,7 @@ public final class SelfUpdateService: ObservableObject {
                 state = .error(message: "无法启动 Homebrew 更新任务：\(error.localizedDescription)", release: release)
                 return
             }
-            appState.stopScheduling()
-            await ShellRunner.terminateAllActive()
-            QuitDelegate.skipTerminationCleanup = true
-            DispatchQueue.main.async {
-                NSApplication.shared.terminate(nil)
-            }
+            await terminateForSelfUpdate(appState: appState)
             return
         }
 
@@ -544,17 +547,25 @@ public final class SelfUpdateService: ObservableObject {
             helper.standardError = FileHandle.nullDevice
             try helper.run()
 
-            // 7. helper 启动成功后再结束其他子进程并异步触发退出（helper 未登记在 ShellRunner 中，不会被误杀）
-            appState.stopScheduling()
-            await ShellRunner.terminateAllActive()
-            QuitDelegate.skipTerminationCleanup = true
-            DispatchQueue.main.async {
-                NSApplication.shared.terminate(nil)
-            }
+            // 7. helper 启动成功后再结束其他子进程并触发退出（helper 未登记在 ShellRunner 中，不会被误杀）
+            await terminateForSelfUpdate(appState: appState)
         } catch {
             stagedReady = false
             await cleanup()
             state = .error(message: "更新失败：\(error.localizedDescription)", release: release)
+        }
+    }
+
+    private func terminateForSelfUpdate(appState: AppState) async {
+        appState.stopScheduling()
+        await ShellRunner.terminateAllActive()
+        QuitDelegate.skipTerminationCleanup = true
+        DispatchQueue.main.async {
+            NSApplication.shared.terminate(nil)
+        }
+        // 兜底：若 AppKit 因弹窗/菜单栏跟踪模式吞掉或拖延 terminate:，2 秒后直接退出以放行外部更新脚本
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2.0) {
+            _exit(0)
         }
     }
 

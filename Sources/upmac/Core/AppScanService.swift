@@ -13,10 +13,12 @@ public enum AppScanService {
     /// 包含：
     /// 1. /Applications
     /// 2. ~/Applications
-    /// 3. /Volumes/*/Applications 中可写非根卷（过滤根卷别名如 /Volumes/Macintosh HD 及只读 DMG 卷）
-    /// 4. state.json 中可选配置的 extraScanDirs
+    /// 3. state.json 中可选配置的 extraScanDirs（如外置盘目录 /Volumes/MySSD/Applications）
+    ///
+    /// 默认不自动枚举 /Volumes/*，避免在 macOS 上每次启动（尤其 ad-hoc 签名升级后）触发「可移除宗卷」TCC 权限弹窗。
     public static func resolveSearchDirectories(
         volumesPath: String = "/Volumes",
+        scanExternalVolumes: Bool = false,
         statePath: String? = nil,
         fileManager: FileManager = .default
     ) -> [String] {
@@ -33,8 +35,8 @@ public enum AppScanService {
             dirs.append(userApps)
         }
 
-        // 3. 扫描外置盘可写卷（/Volumes/*/Applications）
-        if fileManager.fileExists(atPath: volumesPath) {
+        // 3. 仅在显式开启时扫描外置盘可写卷（/Volumes/*/Applications）
+        if scanExternalVolumes, fileManager.fileExists(atPath: volumesPath) {
             if let entries = try? fileManager.contentsOfDirectory(atPath: volumesPath) {
                 for entry in entries {
                     // 排除隐藏文件（如 .DS_Store, .timemachine）

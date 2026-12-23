@@ -149,7 +149,7 @@ public struct SettingsView: View {
     private var scanScopeSection: some View {
         SettingsSection(title: "扫描范围", systemImage: "folder") {
             VStack(alignment: .leading, spacing: 10) {
-                Text("除 /Applications 与 ~/Applications 外，还会扫描以下目录中的应用：")
+                Text("除 /Applications 与 ~/Applications 外，还会扫描以下目录中的应用（默认不自动扫描外置盘，避免触发系统「可移除宗卷」权限弹窗；如需扫描请在此手动添加）：")
                     .font(DesignSystem.Typography.meta)
                     .foregroundStyle(DesignSystem.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -516,9 +516,15 @@ public struct SettingsView: View {
             .padding(.bottom, 12)
 
         case .installing(let release):
+            let isBrewManaged: Bool = {
+                if case .homebrewCask = SelfUpdateService.detectInstallChannel() { return true }
+                return false
+            }()
             HStack(spacing: 8) {
                 ProgressView().controlSize(.mini)
-                Text("正在校验签名并准备重启安装 v\(release.version)…")
+                Text(isBrewManaged
+                     ? "正在退出并通过 Homebrew 更新 v\(release.version)，完成后自动重启…"
+                     : "正在校验签名并准备重启安装 v\(release.version)…")
                     .font(DesignSystem.Typography.meta)
                     .foregroundStyle(DesignSystem.Colors.textSecondary)
             }

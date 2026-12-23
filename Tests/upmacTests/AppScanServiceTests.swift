@@ -136,4 +136,42 @@ final class AppScanServiceTests: XCTestCase {
         XCTAssertTrue(AppScanService.isValidExtraScanDir("/Volumes/External/Applications"))
         XCTAssertTrue(AppScanService.isValidExtraScanDir("~/Applications"))
     }
+
+    /// 默认不自动扫描 /Volumes/*，避免冷启动触发 macOS 可移除宗卷 TCC 权限弹窗；显式开启或配置 extraScanDirs 才纳入
+    func testResolveSearchDirectoriesSkipsExternalVolumesByDefault() throws {
+        let fm = FileManager.default
+        // 使用 ~/Library/Caches 下的临时目录，避开 /var 敏感前缀安全过滤
+        let root = fm.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Caches/upmac-vol-test-\(UUID().uuidString)", isDirectory: true)
+        let fakeVolumes = root.appendingPathComponent("Volumes", isDirectory: true)
+        let fakeDiskApps = fakeVolumes.appendingPathComponent("FakeSSD/Applications", isDirectory: true)
+        let stateFile = root.appendingPathComponent("state.json")
+        try fm.createDirectory(at: fakeDiskApps, withIntermediateDirectories: true)
+        try Data("{\"extraScanDirs\":[]}".utf8).write(to: stateFile)
+        defer { try? fm.removeItem(at: root) }
+
+        let defaultDirs = AppScanService.resolveSearchDirectories(
+            volumesPath: fakeVolumes.path,
+            statePath: stateFile.path,
+            fileManager: fm
+        )
+        XCTAssertFalse(defaultDirs.contains(fakeDiskApps.path))
+
+        let optInDirs = AppScanService.resolveSearchDirectories(
+            volumesPath: fakeVolumes.path,
+            scanExternalVolumes: true,
+            statePath: stateFile.path,
+            fileManager: fm
+        )
+        XCTAssertTrue(optInDirs.contains(fakeDiskApps.path))
+
+        let stateWithExtra = "{\"extraScanDirs\":[\"\(fakeDiskApps.path)\"]}"
+        try Data(stateWithExtra.utf8).write(to: stateFile)
+        let extraDirs = AppScanService.resolveSearchDirectories(
+            volumesPath: fakeVolumes.path,
+            statePath: stateFile.path,
+            fileManager: fm
+        )
+        XCTAssertTrue(extraDirs.contains(fakeDiskApps.path))
+    }
 }
