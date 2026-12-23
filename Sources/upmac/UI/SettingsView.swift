@@ -446,26 +446,19 @@ public struct SettingsView: View {
                 }
                 return false
             }()
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
                     Image(systemName: "arrow.down.circle.fill")
                         .foregroundStyle(Color.accentColor)
                     Text("发现新版本 v\(release.version)")
                         .font(DesignSystem.Typography.bodyBold)
                         .foregroundStyle(DesignSystem.Colors.textPrimary)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
                     if isBrewManaged {
                         DSBadge(neutral: "Homebrew 托管", dotColor: EcosystemTheme.color(for: "brew-cask"))
+                            .fixedSize()
                     }
-                    Spacer()
-                    Button("查看说明") {
-                        NSWorkspace.shared.open(release.htmlURL)
-                    }
-                    .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
-                    Button(isBrewManaged ? "通过 Homebrew 更新" : "一键更新并重启") {
-                        Task { await selfUpdate.downloadAndInstall(release, appState: appState) }
-                    }
-                    .buttonStyle(DSCapsuleButtonStyle(kind: .prominent))
-                    .disabled(!canInstall || appState.isUpdatingAll)
                 }
                 if case .unsupported(let reason) = eligibility {
                     SettingsStatusLine(symbol: "info.circle", text: reason, tint: DesignSystem.Colors.warning)
@@ -480,6 +473,19 @@ public struct SettingsView: View {
                     Text("下载后自动校验 SHA256 与签名，完成后原子替换并重启应用")
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
+                    Button("查看说明") {
+                        NSWorkspace.shared.open(release.htmlURL)
+                    }
+                    .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
+                    Button(isBrewManaged ? "通过 Homebrew 更新" : "一键更新并重启") {
+                        Task { await selfUpdate.downloadAndInstall(release, appState: appState) }
+                    }
+                    .buttonStyle(DSCapsuleButtonStyle(kind: .prominent))
+                    .disabled(!canInstall || appState.isUpdatingAll)
                 }
             }
             .padding(12)
@@ -520,13 +526,15 @@ public struct SettingsView: View {
                 if case .homebrewCask = SelfUpdateService.detectInstallChannel() { return true }
                 return false
             }()
-            HStack(spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
                 ProgressView().controlSize(.mini)
+                    .padding(.top, 2)
                 Text(isBrewManaged
                      ? "正在退出并通过 Homebrew 更新 v\(release.version)，完成后自动重启…"
                      : "正在校验签名并准备重启安装 v\(release.version)…")
                     .font(DesignSystem.Typography.meta)
                     .foregroundStyle(DesignSystem.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, SettingsMetrics.rowPadding)
             .padding(.bottom, 12)
