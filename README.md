@@ -19,14 +19,15 @@ Macsoft X 把这四个渠道收进同一个菜单栏面板。打开就知道哪�
 
 - 四个渠道一次扫完，每个软件都标出来源
 - **手动安装的应用也能由 Homebrew 接管**。既可在「待更新」中直接覆盖更新，也可在「全部软件 / 手动安装」详情栏主动检查对应 Homebrew Cask，选择「原地接管（`--adopt`）」或「覆盖安装（`--force`）」交由 Homebrew 统一管理
-- **自身远程一键更新**。启动后静默检查 GitHub Releases 新版本，也可在「设置 → 关于与更新」手动检查，下载后强制校验 SHA256 与签名，原子替换并重启
+- **自身远程一键更新**。启动后静默检查 GitHub Releases 新版本，也可在「设置 → 关于与更新」手动检查；独立 DMG 安装版下载后强制校验 SHA256 与签名并原子替换重启，Homebrew 托管版自动走 `brew upgrade --cask` 升级，避免 Caskroom 版本记录分裂
 - 一键全部更新，或只更新指定的几个
 - 通知只在出现新的可更新项时发，更完一批不会再打扰你
 
-### 软件清单
+### 软件清单与常用推荐
 
 - 全盘扫描，列出所有已安装的软件，标注来源（App Store / Homebrew / 独立安装 / npm / gem …）
 - 搜索、按来源筛选、按类别（应用 / 命令行）筛选
+- **常用软件一键安装**：优先精选 AI 桌面应用与 AI 编程 CLI，以及开发终端与装机工具，实时对照本机状态（已安装 / 手动安装可去接管 / 未安装一键安装）
 
 ### 卸载与清理
 
@@ -63,7 +64,7 @@ brew install --cask macsoftx
 
 ### 方式二：下载 DMG
 
-从 [Releases](https://github.com/Jimmyzxk/MacSoftX/releases/latest) 下载 `MacsoftX-1.0.8.dmg`，打开后把 Macsoft X 拖进「应用程序」。
+从 [Releases](https://github.com/Jimmyzxk/MacSoftX/releases/latest) 下载 `MacsoftX-1.0.9.dmg`，打开后把 Macsoft X 拖进「应用程序」。
 
 需要 **macOS 15 或更高**。
 
@@ -113,7 +114,7 @@ swift build -c release
 
 ```bash
 swift build -Xswiftc -warnings-as-errors   # 零警告构建
-swift test                                 # 173 项单元测试
+swift test                                 # 178 项单元测试
 ```
 
 架构与扩展方式见 [CONTRIBUTING.md](CONTRIBUTING.md)，新增一个包管理器只需实现 `UpdateProvider` 协议。

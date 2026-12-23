@@ -4,6 +4,7 @@ import AppKit
 public enum NavigationTab: Hashable {
     case scan
     case allSoftware
+    case recommended
     case cleanup
     case ignored
 }
@@ -44,6 +45,7 @@ public struct CockpitView: View {
     @State private var selectedInventoryItemId: String? = nil
     @State private var selectedSourceFilter: String? = nil
     @State private var showOnlyManualInstall: Bool = false
+    @State private var pendingInspectorAfterTabSwitch: AppState.DetailPayload? = nil
 
     @FocusState private var isSearchFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -64,7 +66,7 @@ public struct CockpitView: View {
     private var isLoading: Bool {
         switch selectedTab {
         case .scan: return appState.isLoading
-        case .allSoftware: return inventoryService.isLoading
+        case .allSoftware, .recommended: return inventoryService.isLoading
         case .cleanup, .ignored: return false
         }
     }
@@ -129,7 +131,7 @@ public struct CockpitView: View {
         selectedTab = tab
         selectedSourceFilter = source
         showOnlyManualInstall = manual
-        if tab == .allSoftware {
+        if tab == .allSoftware || tab == .recommended {
             Task { await inventoryService.ensureLoaded() }
         }
     }
@@ -181,9 +183,14 @@ public struct CockpitView: View {
             }
         }
         .onChange(of: selectedTab) { _, newTab in
-            // 切页时收起检查器，避免右侧仍显示上一页的对象
-            appState.pendingDetail = nil
-            if newTab == .allSoftware {
+            // 跨页「去接管」时保留目标检查器，普通切页则收起检查器避免展示上一页对象
+            if let pending = pendingInspectorAfterTabSwitch {
+                pendingInspectorAfterTabSwitch = nil
+                appState.pendingDetail = pending
+            } else {
+                appState.pendingDetail = nil
+            }
+            if newTab == .allSoftware || newTab == .recommended {
                 Task { await inventoryService.ensureLoaded() }
             }
         }
@@ -258,6 +265,14 @@ public struct CockpitView: View {
                         isSelected: selectedTab == .allSoftware && showOnlyManualInstall,
                         count: inventoryService.orphanCount
                     ) { select(.allSoftware, manual: true) }
+
+                    SidebarNavRow(
+                        title: "常用软件",
+                        symbol: "sparkles",
+                        tint: Color(red: 0.62, green: 0.36, blue: 0.94),
+                        isSelected: selectedTab == .recommended,
+                        count: RecommendedCatalog.all.count
+                    ) { select(.recommended) }
 
                     SidebarSectionLabel("维护")
                         .padding(.top, 12)
@@ -354,6 +369,7 @@ public struct CockpitView: View {
             if showOnlyManualInstall { return "手动安装" }
             if let source = selectedSourceFilter { return source }
             return "全部软件"
+        case .recommended: return "常用软件"
         case .cleanup: return "卸载与清理"
         case .ignored: return "已忽略"
         }
@@ -376,6 +392,8 @@ public struct CockpitView: View {
                 return "点选应用，在右侧检测是否可由 Homebrew 接管"
             }
             return "\(inventoryService.appCount) 个应用 · \(inventoryService.cliCount) 个命令行工具 · 覆盖 \(inventoryService.coveredSourcesCount) 个来源"
+        case .recommended:
+            return "精选 AI 应用、开发工具与常用软件，通过 Homebrew 一键安装"
         case .cleanup:
             return "所有删除一律移入废纸篓，随时可以放回原处"
         case .ignored:
@@ -417,6 +435,19 @@ public struct CockpitView: View {
                         selectedSourceFilter: $selectedSourceFilter,
                         onlyShowUnmanaged: $showOnlyManualInstall
                     )
+                case .recommended:
+                    RecommendedSoftwareView(
+                        appState: appState,
+                        inventoryService: inventoryService,
+                        searchText: searchText
+                    ) { inv in
+                        searchText = ""
+                        selectedSourceFilter = nil
+                        showOnlyManualInstall = false
+                        selectedInventoryItemId = inv.id
+                        pendingInspectorAfterTabSwitch = .inventory(item: inv)
+                        selectedTab = .allSoftware
+                    }
                 case .cleanup:
                     CleanupView(appState: appState, inventoryService: inventoryService)
                 case .ignored:
@@ -448,45 +479,54 @@ public struct CockpitView: View {
 
             Spacer(minLength: 8)
 
-            if selectedTab == .scan || selectedTab == .allSoftware {
+            if selectedTab == .scan || selectedTab == .allSoftware || selectedTab == .recommended {
                 DSSearchField(
-                    placeholder: "搜索名称、来源或路径",
+                    placeholder: selectedTab == .recommended ? "搜索推荐软件或命令行工具" : "搜索名称、来源或路径",
                     text: $searchText,
                     width: isInspectorVisible ? 160 : 220,
                     focus: $isSearchFocused
                 )
                 .help("搜索 (⌘F)")
 
-                Menu {
-                    Picker("类别", selection: $categoryFilter) {
-                        ForEach(CategoryFilter.allCases) { filter in
-                            Text(filter.rawValue).tag(filter)
+                if selectedTab == .scan || selectedTab == .allSoftware {
+                    Menu {
+                        Picker("类别", selection: $categoryFilter) {
+                            ForEach(CategoryFilter.allCases) { filter in
+                                Text(filter.rawValue).tag(filter)
+                            }
                         }
-                    }
-                    .pickerStyle(.inline)
+                        .pickerStyle(.inline)
 
-                    Picker("排序", selection: $sortOrder) {
-                        ForEach(SortOrder.allCases) { order in
-                            Text("按\(order.rawValue)排序").tag(order)
+                        Picker("排序", selection: $sortOrder) {
+                            ForEach(SortOrder.allCases) { order in
+                                Text("按\(order.rawValue)排序").tag(order)
+                            }
                         }
+                        .pickerStyle(.inline)
+                    } label: {
+                        HeaderIconLabel(
+                            symbol: categoryFilter == .all ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill",
+                            isActive: categoryFilter != .all
+                        )
                     }
-                    .pickerStyle(.inline)
-                } label: {
-                    HeaderIconLabel(
-                        symbol: categoryFilter == .all ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill",
-                        isActive: categoryFilter != .all
-                    )
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help(categoryFilter == .all ? "筛选与排序" : "筛选：\(categoryFilter.rawValue)")
                 }
-                .menuStyle(.button)
-                .buttonStyle(.plain)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help(categoryFilter == .all ? "筛选与排序" : "筛选：\(categoryFilter.rawValue)")
 
                 Button {
                     triggerScan()
                 } label: {
-                    Label(selectedTab == .scan ? "检查更新" : "重新整理", systemImage: "arrow.clockwise")
+                    let buttonTitle: String = {
+                        switch selectedTab {
+                        case .scan: return "检查更新"
+                        case .allSoftware: return "重新整理"
+                        default: return "刷新状态"
+                        }
+                    }()
+                    Label(buttonTitle, systemImage: "arrow.clockwise")
                         .symbolEffect(.rotate, options: .repeating, isActive: isLoading && !reduceMotion)
                 }
                 .buttonStyle(DSCapsuleButtonStyle(kind: .secondary, compact: false))
@@ -508,7 +548,7 @@ public struct CockpitView: View {
         Task {
             if selectedTab == .scan {
                 await appState.reloadAll()
-            } else if selectedTab == .allSoftware {
+            } else if selectedTab == .allSoftware || selectedTab == .recommended {
                 await inventoryService.refresh()
             }
         }
@@ -572,6 +612,9 @@ public struct CockpitView: View {
                 } else {
                     Text("清单尚未整理")
                 }
+            case .recommended:
+                Image(systemName: "checkmark.shield").foregroundStyle(DesignSystem.Colors.textTertiary)
+                Text("全部推荐软件均通过 Homebrew 官方源安装，不会静默提权")
             case .cleanup:
                 Image(systemName: "lock.shield").foregroundStyle(DesignSystem.Colors.textTertiary)
                 Text("删除前逐项核验路径与库存完整性，所有文件只会移入废纸篓")

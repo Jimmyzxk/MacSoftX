@@ -436,8 +436,14 @@ public struct SettingsView: View {
 
         case .available(let release):
             let eligibility = SelfUpdateService.installEligibility()
+            let isBrewManaged: Bool = {
+                if case .homebrewCask = SelfUpdateService.detectInstallChannel() { return true }
+                return false
+            }()
             let canInstall: Bool = {
-                if case .eligible = eligibility, release.sha256 != nil { return true }
+                if case .eligible = eligibility {
+                    return isBrewManaged || release.sha256 != nil
+                }
                 return false
             }()
             VStack(alignment: .leading, spacing: 8) {
@@ -447,12 +453,15 @@ public struct SettingsView: View {
                     Text("发现新版本 v\(release.version)")
                         .font(DesignSystem.Typography.bodyBold)
                         .foregroundStyle(DesignSystem.Colors.textPrimary)
+                    if isBrewManaged {
+                        DSBadge(neutral: "Homebrew 托管", dotColor: EcosystemTheme.color(for: "brew-cask"))
+                    }
                     Spacer()
                     Button("查看说明") {
                         NSWorkspace.shared.open(release.htmlURL)
                     }
                     .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
-                    Button("一键更新并重启") {
+                    Button(isBrewManaged ? "通过 Homebrew 更新" : "一键更新并重启") {
                         Task { await selfUpdate.downloadAndInstall(release, appState: appState) }
                     }
                     .buttonStyle(DSCapsuleButtonStyle(kind: .prominent))
@@ -460,6 +469,11 @@ public struct SettingsView: View {
                 }
                 if case .unsupported(let reason) = eligibility {
                     SettingsStatusLine(symbol: "info.circle", text: reason, tint: DesignSystem.Colors.warning)
+                } else if isBrewManaged {
+                    Text("当前由 Homebrew 安装，将退出后执行 brew upgrade --cask \(SelfUpdateService.homebrewTapTarget) 并自动重启，避免版本记录不一致")
+                        .font(DesignSystem.Typography.meta)
+                        .foregroundStyle(DesignSystem.Colors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 } else if release.sha256 == nil {
                     SettingsStatusLine(symbol: "exclamationmark.triangle.fill", text: "未检测到 SHA256 校验值，请前往 Release 页面手动下载", tint: DesignSystem.Colors.warning)
                 } else {

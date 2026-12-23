@@ -115,4 +115,59 @@ final class SelfUpdateTests: XCTestCase {
         QuitDelegate.skipTerminationCleanup = true
         XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateNow)
     }
+
+    @MainActor
+    func testDetectInstallChannel() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("upmac-channel-\(UUID().uuidString)", isDirectory: true)
+        let managedDir = root.appendingPathComponent("managed/macsoftx", isDirectory: true)
+        let versionDir = managedDir.appendingPathComponent("1.0.8", isDirectory: true)
+        let orphanDir = root.appendingPathComponent("orphan/macsoftx", isDirectory: true)
+        let metadataDir = orphanDir.appendingPathComponent(".metadata", isDirectory: true)
+        try fm.createDirectory(at: versionDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: metadataDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        let systemApp = URL(fileURLWithPath: "/Applications/Macsoft X.app")
+
+        XCTAssertEqual(
+            SelfUpdateService.detectInstallChannel(
+                bundleURL: systemApp,
+                brewPath: "/opt/homebrew/bin/brew",
+                caskroomCandidates: [managedDir.path],
+                fileManager: fm
+            ),
+            .homebrewCask(caskroomPath: managedDir.path, tapTarget: SelfUpdateService.homebrewTapTarget)
+        )
+
+        XCTAssertEqual(
+            SelfUpdateService.detectInstallChannel(
+                bundleURL: systemApp,
+                brewPath: "/opt/homebrew/bin/brew",
+                caskroomCandidates: [orphanDir.path],
+                fileManager: fm
+            ),
+            .directDMG
+        )
+
+        XCTAssertEqual(
+            SelfUpdateService.detectInstallChannel(
+                bundleURL: URL(fileURLWithPath: "/Users/test/Downloads/Macsoft X.app"),
+                brewPath: "/opt/homebrew/bin/brew",
+                caskroomCandidates: [managedDir.path],
+                fileManager: fm
+            ),
+            .directDMG
+        )
+
+        XCTAssertEqual(
+            SelfUpdateService.detectInstallChannel(
+                bundleURL: systemApp,
+                brewPath: nil,
+                caskroomCandidates: [managedDir.path],
+                fileManager: fm
+            ),
+            .directDMG
+        )
+    }
 }

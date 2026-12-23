@@ -186,6 +186,11 @@ public final class SelfUpdateService: ObservableObject {
         case unsupported(reason: String)
     }
 
+    public enum InstallChannel: Equatable, Sendable {
+        case homebrewCask(caskroomPath: String, tapTarget: String)
+        case directDMG
+    }
+
     @Published public private(set) var state: UpdateState = .idle
     @Published public private(set) var availableRelease: ReleaseInfo?
 
@@ -194,7 +199,32 @@ public final class SelfUpdateService: ObservableObject {
     private var didAutoCheck = false
     private let maxDownloadBytes: Int64 = 200 * 1024 * 1024
 
-    /// 常量脚本正文：所有动态参数严格经位置参数 $1..$4 传入，绝不做字符串插值
+    public static let homebrewTapTarget = "jimmyzxk/tap/macsoftx"
+
+    /// 常量脚本正文（Homebrew 托管版）：等待旧进程退出后执行 brew upgrade --cask 并重启，保持 Caskroom 一致
+    private static let brewUpgradeScript = """
+    pid="$1"
+    brew="$2"
+    target="$3"
+    app="$4"
+    log="$5"
+    i=0
+    while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 75 ]; do
+        sleep 0.2
+        i=$((i + 1))
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+        exit 1
+    fi
+    echo "[$(date)] Upgrading $target via $brew" >> "$log" 2>&1 || true
+    "$brew" update --quiet >> "$log" 2>&1 || true
+    if "$brew" upgrade --cask "$target" >> "$log" 2>&1; then
+        /usr/bin/xattr -dr com.apple.quarantine "$app" 2>/dev/null || true
+    fi
+    /usr/bin/open "$app"
+    """
+
+    /// 常量脚本正文（独立 DMG 版）：所有动态参数严格经位置参数 $1..$4 传入，绝不做字符串插值
     private static let swapScript = """
     pid="$1"
     target="$2"
@@ -239,6 +269,34 @@ public final class SelfUpdateService: ObservableObject {
         default:
             return false
         }
+    }
+
+    /// 探测本机 Macsoft X 是否由 Homebrew Cask 托管，防止应用内自更新与 Caskroom 记录分裂
+    public static func detectInstallChannel(
+        bundleURL: URL = Bundle.main.bundleURL,
+        brewPath: String? = BrewPaths.brewPath(),
+        caskroomCandidates: [String] = [
+            "/opt/homebrew/Caskroom/macsoftx",
+            "/usr/local/Caskroom/macsoftx"
+        ],
+        fileManager: FileManager = .default
+    ) -> InstallChannel {
+        guard bundleURL.standardizedFileURL.path == "/Applications/Macsoft X.app",
+              brewPath != nil else {
+            return .directDMG
+        }
+        for dir in caskroomCandidates {
+            var isDir: ObjCBool = false
+            guard fileManager.fileExists(atPath: dir, isDirectory: &isDir), isDir.boolValue else {
+                continue
+            }
+            let entries = (try? fileManager.contentsOfDirectory(atPath: dir)) ?? []
+            // 排除仅剩 .metadata 的残缺目录
+            if entries.contains(where: { !$0.hasPrefix(".") }) {
+                return .homebrewCask(caskroomPath: dir, tapTarget: homebrewTapTarget)
+            }
+        }
+        return .directDMG
     }
 
     /// 检查当前运行实例是否支持原地替换自更新
@@ -313,7 +371,7 @@ public final class SelfUpdateService: ObservableObject {
         }
     }
 
-    /// 一键下载、校验 SHA256 与签名、挂载并原子替换自身重启
+    /// 一键更新并重启：Homebrew 托管态统一走 brew upgrade --cask，独立 DMG 态走 GitHub Releases 校验替换
     public func downloadAndInstall(_ release: ReleaseInfo, appState: AppState) async {
         guard !isBusy else { return }
 
@@ -326,6 +384,40 @@ public final class SelfUpdateService: ObservableObject {
         guard case .eligible(let targetURL) = eligibility else {
             if case .unsupported(let reason) = eligibility {
                 state = .error(message: reason, release: release)
+            }
+            return
+        }
+
+        // 若本机由 Homebrew Cask 管理，统一交由 brew upgrade --cask 升级，避免 Caskroom 版本分裂重复提醒
+        if case .homebrewCask(_, let tapTarget) = Self.detectInstallChannel(bundleURL: targetURL),
+           let brewPath = BrewPaths.brewPath() {
+            state = .installing(release)
+            let logPath = (NSHomeDirectory() as NSString).appendingPathComponent("Library/Logs/MacsoftX-update.log")
+            let helper = Process()
+            helper.executableURL = URL(fileURLWithPath: "/bin/sh")
+            helper.arguments = [
+                "-c",
+                Self.brewUpgradeScript,
+                "--",
+                String(ProcessInfo.processInfo.processIdentifier),
+                brewPath,
+                tapTarget,
+                targetURL.path,
+                logPath
+            ]
+            helper.standardOutput = FileHandle.nullDevice
+            helper.standardError = FileHandle.nullDevice
+            do {
+                try helper.run()
+            } catch {
+                state = .error(message: "无法启动 Homebrew 更新任务：\(error.localizedDescription)", release: release)
+                return
+            }
+            appState.stopScheduling()
+            await ShellRunner.terminateAllActive()
+            QuitDelegate.skipTerminationCleanup = true
+            DispatchQueue.main.async {
+                NSApplication.shared.terminate(nil)
             }
             return
         }
