@@ -607,6 +607,8 @@ struct UpMacMain {
 @MainActor
 final class QuitDelegate: NSObject, NSApplicationDelegate {
     static weak var state: AppState?
+    /// 自更新已完成子进程清理并拉起替换脚本时置位，允许立即返回 .terminateNow 避免嵌套 RunLoop 死锁
+    static var skipTerminationCleanup = false
     private var cleaningUp = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -614,12 +616,17 @@ final class QuitDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if Self.skipTerminationCleanup {
+            return .terminateNow
+        }
         if !cleaningUp {
             cleaningUp = true
             Self.state?.stopScheduling()
-            Task {
+            Task.detached {
                 await ShellRunner.terminateAllActive()
-                sender.reply(toApplicationShouldTerminate: true)
+                DispatchQueue.main.async {
+                    sender.reply(toApplicationShouldTerminate: true)
+                }
             }
         }
         return .terminateLater

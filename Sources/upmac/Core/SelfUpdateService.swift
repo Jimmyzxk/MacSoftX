@@ -205,6 +205,11 @@ public final class SelfUpdateService: ObservableObject {
         sleep 0.2
         i=$((i + 1))
     done
+    # 若旧进程仍未退出，清理暂存包并放弃热替换，避免旧进程卡死在内存中
+    if kill -0 "$pid" 2>/dev/null; then
+        rm -rf "$staged" 2>/dev/null || true
+        exit 1
+    fi
     rm -rf "$backup" 2>/dev/null || true
     if mv "$target" "$backup"; then
         if mv "$staged" "$target"; then
@@ -430,10 +435,8 @@ public final class SelfUpdateService: ObservableObject {
             _ = try? await ShellRunner.run("/usr/bin/xattr", arguments: ["-dr", "com.apple.quarantine", stagedURL.path], timeout: 15)
             stagedReady = true
 
-            // 6. 先卸载 DMG 再清理临时目录
+            // 6. 先卸载 DMG 再清理临时目录，然后拉起脱离 ShellRunner 注册表的替换重启进程
             await cleanup()
-
-            // 7. 拉起脱离 ShellRunner 注册表的替换重启进程，然后正常退出自身
             let helper = Process()
             helper.executableURL = URL(fileURLWithPath: "/bin/sh")
             helper.arguments = [
@@ -449,8 +452,13 @@ public final class SelfUpdateService: ObservableObject {
             helper.standardError = FileHandle.nullDevice
             try helper.run()
 
+            // 7. helper 启动成功后再结束其他子进程并异步触发退出（helper 未登记在 ShellRunner 中，不会被误杀）
             appState.stopScheduling()
-            NSApplication.shared.terminate(nil)
+            await ShellRunner.terminateAllActive()
+            QuitDelegate.skipTerminationCleanup = true
+            DispatchQueue.main.async {
+                NSApplication.shared.terminate(nil)
+            }
         } catch {
             stagedReady = false
             await cleanup()

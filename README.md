@@ -63,7 +63,7 @@ brew install --cask macsoftx
 
 ### 方式二：下载 DMG
 
-从 [Releases](https://github.com/Jimmyzxk/MacSoftX/releases/latest) 下载 `MacsoftX-1.0.7.dmg`，打开后把 Macsoft X 拖进「应用程序」。
+从 [Releases](https://github.com/Jimmyzxk/MacSoftX/releases/latest) 下载 `MacsoftX-1.0.8.dmg`，打开后把 Macsoft X 拖进「应用程序」。
 
 需要 **macOS 15 或更高**。
 
@@ -113,7 +113,7 @@ swift build -c release
 
 ```bash
 swift build -Xswiftc -warnings-as-errors   # 零警告构建
-swift test                                 # 172 项单元测试
+swift test                                 # 173 项单元测试
 ```
 
 架构与扩展方式见 [CONTRIBUTING.md](CONTRIBUTING.md)，新增一个包管理器只需实现 `UpdateProvider` 协议。

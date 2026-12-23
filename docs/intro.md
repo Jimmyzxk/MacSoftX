@@ -30,7 +30,7 @@ brew trust jimmyzxk/tap
 brew install --cask macsoftx
 ```
 
-也可以直接下载 [Releases](https://github.com/Jimmyzxk/MacSoftX/releases/latest) 里的 `MacsoftX-1.0.7.dmg`，打开后把 Macsoft X 拖进「应用程序」。需要 **macOS 15 或更高**。
+也可以直接下载 [Releases](https://github.com/Jimmyzxk/MacSoftX/releases/latest) 里的 `MacsoftX-1.0.8.dmg`，打开后把 Macsoft X 拖进「应用程序」。需要 **macOS 15 或更高**。
 
 应用没有做 Apple 公证，首次打开需在「系统设置 → 隐私与安全性」点「仍要打开」，或执行：
 

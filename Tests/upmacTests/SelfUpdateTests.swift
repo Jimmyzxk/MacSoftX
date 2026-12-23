@@ -1,4 +1,5 @@
 import XCTest
+import AppKit
 import CryptoKit
 @testable import upmac
 
@@ -103,5 +104,15 @@ final class SelfUpdateTests: XCTestCase {
         } else {
             XCTFail("非 .app 二进制应返回 .unsupported")
         }
+    }
+
+    @MainActor
+    func testQuitDelegateImmediateTerminationForSelfUpdate() {
+        let delegate = QuitDelegate()
+        let prev = QuitDelegate.skipTerminationCleanup
+        defer { QuitDelegate.skipTerminationCleanup = prev }
+
+        QuitDelegate.skipTerminationCleanup = true
+        XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateNow)
     }
 }
