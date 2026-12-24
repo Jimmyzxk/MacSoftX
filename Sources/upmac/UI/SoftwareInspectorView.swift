@@ -479,6 +479,13 @@ public struct SoftwareInspectorView: View {
                 }
                 .buttonStyle(InspectorSecondaryButtonStyle())
             }
+        } else if item.source == .localCli || (item.status == .unmanaged && item.kind == .cli) {
+            noteCard(
+                symbol: "terminal.fill",
+                tint: EcosystemTheme.color(for: "local-cli"),
+                title: "本地独立安装 CLI",
+                detail: "此命令行工具由官方安装器或脚本独立安装，Macsoft X 暂不代查或自动替换其版本，请在终端使用其自带更新命令维护。"
+            )
         } else if item.status == .unmanaged {
             noteCard(symbol: "hand.raised.fill", tint: DesignSystem.Colors.warning,
                      title: "由应用自己管理更新",

@@ -100,7 +100,7 @@ public struct InventoryReport: Codable, Sendable {
 
 /// 统一库存路由。受管但没有专用卸载实现的来源不能退化成文件删除。
 enum InventorySource {
-    case formula, cask, npm, gem, uv, mas, standalone, unsupported
+    case formula, cask, npm, gem, uv, mas, localCli, standalone, unsupported
 }
 
 extension InventoryItem {
@@ -112,6 +112,7 @@ extension InventoryItem {
         case "gem", "rubygems": return .gem
         case "uv": return .uv
         case "mas": return .mas
+        case "local-cli": return .localCli
         default: return status == .managed ? .unsupported : .standalone
         }
     }

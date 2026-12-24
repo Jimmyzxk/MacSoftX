@@ -126,6 +126,10 @@ public final class InventoryService: ObservableObject {
         cliItems.append(contentsOf: gemItems)
         cliItems.append(contentsOf: cargoItems)
 
+        // 5b. 探测独立安装的已知 AI / 开发 CLI（自动去重包管理器已纳管的工具）
+        let localCliItems = await LocalCliScanner.scan(existingItems: cliItems)
+        cliItems.append(contentsOf: localCliItems)
+
         // 6. 统一排序与去重
         let allItems = (appItems + cliItems).sorted {
             if $0.kind != $1.kind {

@@ -194,6 +194,7 @@ private struct RecommendedRow: View {
     @State private var isHovered = false
 
     private var matchedAppPath: String? {
+        guard item.kind == .cask && !item.isCliOnlyCask else { return nil }
         switch matchStatus {
         case .managed(let inv), .manual(let inv): return inv.path
         case .notInstalled: return nil
@@ -301,13 +302,25 @@ private struct RecommendedRow: View {
                 .disabled(!hasBrew || isBusyElsewhere)
         case .idle:
             switch matchStatus {
-            case .managed:
-                DSBadge(neutral: "已安装", dotColor: DesignSystem.Colors.success)
+            case .managed(let inv):
+                let isBrew = inv.sourceId == "brew" || inv.sourceId == "brew-formula" || inv.sourceId == "brew-cask"
+                DSBadge(
+                    neutral: isBrew ? "已安装" : "已装 · \(inv.sourceDisplayName)",
+                    dotColor: DesignSystem.Colors.success
+                )
+                .help("\(inv.name) \(inv.version)（\(inv.sourceDisplayName)）")
             case .manual(let inv):
                 HStack(spacing: 6) {
-                    DSBadge("手动安装", color: DesignSystem.Colors.warning)
-                    Button("去接管") { onTakeOver(inv) }
-                        .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
+                    if inv.kind == .cli {
+                        DSBadge("本地安装", color: EcosystemTheme.color(for: "local-cli"))
+                            .help("\(inv.path ?? inv.name) · \(inv.version)")
+                        Button("查看") { onTakeOver(inv) }
+                            .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
+                    } else {
+                        DSBadge("手动安装", color: DesignSystem.Colors.warning)
+                        Button("去接管") { onTakeOver(inv) }
+                            .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
+                    }
                 }
             case .notInstalled:
                 Button("安装", action: onInstall)

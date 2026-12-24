@@ -819,6 +819,8 @@ public enum EcosystemTheme {
             return gem
         case "standalone", "app", "手动安装":
             return standalone
+        case "local-cli", "本地 cli":
+            return Color(red: 0.34, green: 0.56, blue: 0.72)
         default:
             return fallback
         }
@@ -859,6 +861,8 @@ public enum EcosystemTheme {
             return "RubyGems"
         case "standalone", "app":
             return "应用"
+        case "local-cli":
+            return "本地 CLI"
         default:
             return providerId.uppercased()
         }
@@ -904,6 +908,7 @@ public enum EcosystemTheme {
         case "pip", "pipx", "uv": return "puzzlepiece.extension.fill"
         case "cargo": return "gearshape.2.fill"
         case "gem": return "suit.diamond.fill"
+        case "local-cli": return "terminal.fill"
         default: return "terminal.fill"
         }
     }

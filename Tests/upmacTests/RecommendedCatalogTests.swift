@@ -106,6 +106,58 @@ final class RecommendedCatalogTests: XCTestCase {
         XCTAssertEqual(RecommendedCatalog.matchStatus(for: ghostty, in: inventory), .notInstalled)
     }
 
+    func testMatchStatusRecognizesNpmAndLocalCliAliases() {
+        let codex = RecommendedCatalog.all.first { $0.token == "codex" }!
+        let gemini = RecommendedCatalog.all.first { $0.token == "gemini-cli" }!
+        let claudeCode = RecommendedCatalog.all.first { $0.token == "claude-code" }!
+        let opencode = RecommendedCatalog.all.first { $0.token == "opencode" }!
+
+        let npmCodex = InventoryItem(
+            id: "npm:@openai/codex",
+            name: "@openai/codex",
+            version: "0.180.0",
+            kind: .cli,
+            sourceId: "npm",
+            sourceDisplayName: "npm",
+            status: .managed
+        )
+        let npmGemini = InventoryItem(
+            id: "npm:@google/gemini-cli",
+            name: "@google/gemini-cli",
+            version: "0.74.1",
+            kind: .cli,
+            sourceId: "npm",
+            sourceDisplayName: "npm",
+            status: .managed
+        )
+        let localClaude = InventoryItem(
+            id: "local-cli:claude",
+            name: "claude",
+            version: "2.1.358",
+            kind: .cli,
+            sourceId: "local-cli",
+            sourceDisplayName: "本地 CLI",
+            status: .unmanaged,
+            path: "/Users/test/.local/bin/claude"
+        )
+        let localOpenCode = InventoryItem(
+            id: "local-cli:opencode",
+            name: "opencode",
+            version: "2.6.7",
+            kind: .cli,
+            sourceId: "local-cli",
+            sourceDisplayName: "本地 CLI",
+            status: .unmanaged,
+            path: "/Users/test/.local/bin/opencode"
+        )
+
+        let inventory = [npmCodex, npmGemini, localClaude, localOpenCode]
+        XCTAssertEqual(RecommendedCatalog.matchStatus(for: codex, in: inventory), .managed(npmCodex))
+        XCTAssertEqual(RecommendedCatalog.matchStatus(for: gemini, in: inventory), .managed(npmGemini))
+        XCTAssertEqual(RecommendedCatalog.matchStatus(for: claudeCode, in: inventory), .manual(localClaude))
+        XCTAssertEqual(RecommendedCatalog.matchStatus(for: opencode, in: inventory), .manual(localOpenCode))
+    }
+
     @MainActor
     func testInstallerRejectsInvalidTokenAndPassesExactArguments() async {
         final class Recorder: @unchecked Sendable {

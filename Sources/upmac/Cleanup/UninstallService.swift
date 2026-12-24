@@ -218,6 +218,8 @@ public final class UninstallService: Sendable {
             return .packageManager(executable: "uv", arguments: ["tool", "uninstall", name], provider: "uv")
         case .standalone:
             return .fileTrash(appPath: item.path)
+        case .localCli:
+            return .unsupported("本地独立 CLI 不支持自动卸载，请使用其自带卸载命令或在终端处理")
         case .mas, .unsupported:
             return .unsupported("暂不支持自动卸载，请通过 \(item.sourceDisplayName) 管理此软件")
         }

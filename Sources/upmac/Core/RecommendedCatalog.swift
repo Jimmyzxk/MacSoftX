@@ -56,6 +56,8 @@ public struct RecommendedItem: Identifiable, Sendable, Equatable {
     public let homepage: String
     public let appNames: [String]
     public let bundleIds: [String]
+    public let cliNames: [String]
+    public let npmPackages: [String]
     public let isCliOnlyCask: Bool
     public let symbol: String
 
@@ -84,6 +86,8 @@ public struct RecommendedItem: Identifiable, Sendable, Equatable {
         homepage: String,
         appNames: [String] = [],
         bundleIds: [String] = [],
+        cliNames: [String] = [],
+        npmPackages: [String] = [],
         isCliOnlyCask: Bool = false,
         symbol: String = "shippingbox.fill"
     ) {
@@ -95,6 +99,8 @@ public struct RecommendedItem: Identifiable, Sendable, Equatable {
         self.homepage = homepage
         self.appNames = appNames
         self.bundleIds = bundleIds
+        self.cliNames = cliNames
+        self.npmPackages = npmPackages
         self.isCliOnlyCask = isCliOnlyCask
         self.symbol = symbol
     }
@@ -195,6 +201,8 @@ public enum RecommendedCatalog {
             token: "claude-code", name: "Claude Code", kind: .cask, category: .aiCLI,
             summary: "Anthropic 终端 AI 编程 Agent，直接读写工程并运行命令",
             homepage: "https://docs.anthropic.com/en/docs/claude-code",
+            cliNames: ["claude", "claude-code"],
+            npmPackages: ["@anthropic-ai/claude-code", "claude-code"],
             isCliOnlyCask: true,
             symbol: "terminal.fill"
         ),
@@ -202,6 +210,8 @@ public enum RecommendedCatalog {
             token: "codex", name: "Codex CLI", kind: .cask, category: .aiCLI,
             summary: "OpenAI 开源终端编程智能体，支持沙盒执行与补丁审查",
             homepage: "https://github.com/openai/codex",
+            cliNames: ["codex"],
+            npmPackages: ["@openai/codex"],
             isCliOnlyCask: true,
             symbol: "command.square.fill"
         ),
@@ -209,30 +219,37 @@ public enum RecommendedCatalog {
             token: "gemini-cli", name: "Gemini CLI", kind: .formula, category: .aiCLI,
             summary: "Google 官方开源命令行 AI 工具，适合代码问答与自动化",
             homepage: "https://github.com/google-gemini/gemini-cli",
+            cliNames: ["gemini", "gemini-cli"],
+            npmPackages: ["@google/gemini-cli"],
             symbol: "sparkles.rectangle.stack.fill"
         ),
         RecommendedItem(
             token: "opencode", name: "OpenCode CLI", kind: .formula, category: .aiCLI,
             summary: "专为终端打造的开源 AI 编程 Agent，可接入主流模型 API",
             homepage: "https://opencode.ai",
+            cliNames: ["opencode"],
+            npmPackages: ["opencode-ai"],
             symbol: "chevron.forward.square.fill"
         ),
         RecommendedItem(
             token: "ollama", name: "Ollama CLI", kind: .formula, category: .aiCLI,
             summary: "命令行拉取、管理并提供本地 LLM 推理服务",
             homepage: "https://ollama.com",
+            cliNames: ["ollama"],
             symbol: "server.rack"
         ),
         RecommendedItem(
             token: "aichat", name: "AIChat", kind: .formula, category: .aiCLI,
             summary: "轻量全能的终端 AI 对话、Shell 辅助与 RAG 工具",
             homepage: "https://github.com/sigoden/aichat",
+            cliNames: ["aichat"],
             symbol: "text.bubble.fill"
         ),
         RecommendedItem(
             token: "llm", name: "LLM CLI", kind: .formula, category: .aiCLI,
             summary: "Simon Willison 开发的模型调用与管道工具，插件生态丰富",
             homepage: "https://llm.datasette.io",
+            cliNames: ["llm"],
             symbol: "arrow.triangle.branch"
         ),
 
@@ -399,10 +416,26 @@ public enum RecommendedCatalog {
             }
         }
 
-        // 2. CLI 工具 / 纯命令行 Cask 按名称匹配
+        // 2. CLI 工具 / 纯命令行 Cask：支持 npm 包名与命令别名跨源匹配（以及独立安装的 local-cli）
         if item.kind == .formula || item.isCliOnlyCask {
-            if let hit = inventory.first(where: { $0.kind == .cli && $0.name.lowercased() == tokenLower }) {
-                return hit.status == .managed ? .managed(hit) : .manual(hit)
+            let lowerNpm = Set(item.npmPackages.map { $0.lowercased() })
+            if !lowerNpm.isEmpty,
+               let npmHit = inventory.first(where: {
+                   $0.kind == .cli && $0.sourceId.lowercased() == "npm" && lowerNpm.contains($0.name.lowercased())
+               }) {
+                return npmHit.status == .managed ? .managed(npmHit) : .manual(npmHit)
+            }
+
+            let candidateNames = Set(([tokenLower] + item.cliNames.map { $0.lowercased() }))
+            if let managedHit = inventory.first(where: {
+                $0.kind == .cli && $0.status == .managed && candidateNames.contains($0.name.lowercased())
+            }) {
+                return .managed(managedHit)
+            }
+            if let localHit = inventory.first(where: {
+                $0.kind == .cli && candidateNames.contains($0.name.lowercased())
+            }) {
+                return localHit.status == .managed ? .managed(localHit) : .manual(localHit)
             }
             return .notInstalled
         }
