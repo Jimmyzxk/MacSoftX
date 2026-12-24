@@ -221,7 +221,12 @@ public final class SelfUpdateService: ObservableObject {
         exit 1
     fi
     echo "[$(date)] Updating tap $tap and upgrading $target via $brew" >> "$log" 2>&1 || true
-    "$brew" update --quiet "$tap" >> "$log" 2>&1 || true
+    tap_repo="$("$brew" --repository "$tap" 2>/dev/null || true)"
+    if [ -n "$tap_repo" ] && [ -d "$tap_repo/.git" ]; then
+        /usr/bin/git -C "$tap_repo" pull --ff-only >> "$log" 2>&1 || true
+    else
+        "$brew" update --quiet >> "$log" 2>&1 || true
+    fi
     HOMEBREW_NO_AUTO_UPDATE=1 "$brew" upgrade --cask "$target" >> "$log" 2>&1
     rc=$?
     echo "[$(date)] brew upgrade exit=$rc" >> "$log" 2>&1 || true

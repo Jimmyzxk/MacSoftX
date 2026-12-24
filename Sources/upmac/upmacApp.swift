@@ -661,7 +661,6 @@ struct upmacApp: App {
     var body: some Scene {
         MenuBarExtra {
             MenuBarBubbleView(appState: appState)
-                .background(DesignSystem.Colors.canvas)
                 .background(
                     MenuBarPanelConfigurator(
                         appearance: appearanceManager.appearance,
