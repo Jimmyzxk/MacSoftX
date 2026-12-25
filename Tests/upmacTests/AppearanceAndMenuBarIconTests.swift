@@ -1,5 +1,6 @@
 import XCTest
 import AppKit
+import SwiftUI
 @testable import upmac
 
 final class AppearanceAndMenuBarIconTests: XCTestCase {
@@ -106,5 +107,58 @@ final class AppearanceAndMenuBarIconTests: XCTestCase {
         XCTAssertEqual(anchored.maxY, old.maxY)
         XCTAssertEqual(anchored.size, NSSize(width: 360, height: 277))
         XCTAssertEqual(anchored.maxX, visible.maxX)
+    }
+
+    @MainActor
+    func testMenuBarBubbleDoesNotOverflowWidthWithLongVersions() {
+        let tmpState = FileManager.default.temporaryDirectory
+            .appendingPathComponent("upmac-bubble-test-\(UUID().uuidString).json").path
+        defer { try? FileManager.default.removeItem(atPath: tmpState) }
+        let state = AppState(providers: [], statePath: tmpState)
+        state.items = [
+            UpdateItem(
+                providerId: "brew",
+                name: "workbuddy-ai",
+                currentVersion: "5.12.5.46571376-fa32a818",
+                latestVersion: "5.13.4.47406245-82cc282b",
+                kind: .cask
+            ),
+            UpdateItem(
+                providerId: "brew",
+                name: "kettu",
+                currentVersion: "0.1.103",
+                latestVersion: "0.1.106",
+                kind: .cask
+            ),
+            UpdateItem(
+                providerId: "npm",
+                name: "@agentclientprotocol/codex-acp",
+                currentVersion: "2.17.0",
+                latestVersion: "2.18.0",
+                kind: .cli
+            ),
+            UpdateItem(
+                providerId: "npm",
+                name: "@tencent-ai/codebuddy-code",
+                currentVersion: "2.191.6",
+                latestVersion: "2.191.9",
+                kind: .cli
+            ),
+        ]
+
+        let view = MenuBarBubbleView(appState: state)
+            .preferredColorScheme(.dark)
+        let hosting = NSHostingView(rootView: view)
+        hosting.frame = NSRect(origin: .zero, size: NSSize(width: MenuBarBubbleView.panelWidth, height: 600))
+        hosting.layoutSubtreeIfNeeded()
+        let fitting = hosting.fittingSize
+
+        XCTAssertLessThanOrEqual(
+            fitting.width,
+            MenuBarBubbleView.panelWidth + 0.5,
+            "长版本号 / 长包名不得撑破 360pt 菜单栏弹窗宽度，实际=\(fitting.width)"
+        )
+        XCTAssertGreaterThan(fitting.height, 260)
+        XCTAssertLessThan(fitting.height, 520)
     }
 }

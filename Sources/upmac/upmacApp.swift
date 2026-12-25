@@ -661,12 +661,6 @@ struct upmacApp: App {
     var body: some Scene {
         MenuBarExtra {
             MenuBarBubbleView(appState: appState)
-                .background(
-                    MenuBarPanelConfigurator(
-                        appearance: appearanceManager.appearance,
-                        width: MenuBarBubbleView.panelWidth
-                    )
-                )
                 .preferredColorScheme(appearanceManager.appearance.colorScheme)
         } label: {
             HStack(spacing: 5) {

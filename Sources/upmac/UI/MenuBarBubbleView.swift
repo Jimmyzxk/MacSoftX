@@ -13,6 +13,7 @@ public struct MenuBarBubbleView: View {
 
     @ObservedObject var appState: AppState
     @ObservedObject private var selfUpdate = SelfUpdateService.shared
+    @ObservedObject private var appearanceManager = AppearanceManager.shared
     @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -95,6 +96,11 @@ public struct MenuBarBubbleView: View {
         }
     }
 
+    /// 决定气泡内容高度的摘要键，变化时强制 MenuBarPanelConfigurator 重新同步窗口高度
+    private var panelContentKey: String {
+        "\(appState.items.count)|\(appState.remainingCount)|\(appState.lastErrors.count)|\(appState.isLoading)|\(appState.isUpdatingAll)|\(handoffCount)|\(errorBannerHidden)|\(selfUpdate.availableRelease?.version ?? "")"
+    }
+
     // MARK: - Body
 
     public var body: some View {
@@ -136,7 +142,15 @@ public struct MenuBarBubbleView: View {
         }
         .padding(14)
         .frame(width: Self.panelWidth, alignment: .leading)
-        .fixedSize(horizontal: true, vertical: true)
+        .fixedSize(horizontal: false, vertical: true)
+        .clipped()
+        .background(
+            MenuBarPanelConfigurator(
+                appearance: appearanceManager.appearance,
+                width: Self.panelWidth,
+                contentKey: panelContentKey
+            )
+        )
         .onChange(of: appState.lastErrors.count) { _, _ in
             // 新一轮出现错误时重新亮出横幅
             errorBannerHidden = false
@@ -482,15 +496,18 @@ private struct MiniRowItem: View {
                     .font(DesignSystem.Typography.bodyMedium)
                     .foregroundStyle(DesignSystem.Colors.textPrimary)
                     .lineLimit(1)
-                    .truncationMode(.tail)
-                // 版本变迁等宽禁折行：横向紧张时始终截断名称而非版本号
+                    .truncationMode(.middle)
+                // 长版本号允许压缩与中段截断，严禁撑破 360pt 菜单栏弹窗宽度
                 DSVersionTransition(
                     current: item.currentVersion,
                     latest: item.latestVersion,
                     font: .system(size: 10, design: .monospaced),
-                    latestFont: .system(size: 10, weight: .semibold, design: .monospaced)
+                    latestFont: .system(size: 10, weight: .semibold, design: .monospaced),
+                    compressIfNeeded: true
                 )
+                .help("\(item.currentVersion) → \(item.latestVersion ?? "?")")
             }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .layoutPriority(0)
 
             Spacer(minLength: 4)
@@ -603,6 +620,7 @@ private struct MiniRowItem: View {
 struct MenuBarPanelConfigurator: NSViewRepresentable {
     let appearance: AppAppearance
     let width: CGFloat
+    var contentKey: String = ""
 
     static func targetSize(fittingHeight: CGFloat, maxAvailableHeight: CGFloat, width: CGFloat) -> NSSize {
         let clampedMax = max(160, maxAvailableHeight)
@@ -633,24 +651,32 @@ struct MenuBarPanelConfigurator: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> NSView {
-        ConfiguringView(appearance: appearance, width: width)
+        ConfiguringView(appearance: appearance, width: width, contentKey: contentKey)
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {
         guard let view = nsView as? ConfiguringView else { return }
+        let changed = view.appearanceSetting != appearance
+            || view.panelWidth != width
+            || view.contentKey != contentKey
         view.appearanceSetting = appearance
         view.panelWidth = width
-        view.scheduleSync()
+        view.contentKey = contentKey
+        if changed {
+            view.scheduleSync()
+        }
     }
 
     private final class ConfiguringView: NSView {
         var appearanceSetting: AppAppearance
         var panelWidth: CGFloat
+        var contentKey: String
         private var isSyncing = false
 
-        init(appearance: AppAppearance, width: CGFloat) {
+        init(appearance: AppAppearance, width: CGFloat, contentKey: String) {
             self.appearanceSetting = appearance
             self.panelWidth = width
+            self.contentKey = contentKey
             super.init(frame: .zero)
         }
 
@@ -703,7 +729,8 @@ struct MenuBarPanelConfigurator: NSViewRepresentable {
                 window.isMovable = false
             }
 
-            // 3. 将窗口尺寸精准同步为固定宽度下的 intrinsic fittingSize，并保持顶边锚定在菜单栏下缘
+            // 3. 先完成子树布局，再将窗口尺寸同步为固定宽度下的 intrinsic fittingSize，并保持顶边锚定在菜单栏下缘
+            contentView.layoutSubtreeIfNeeded()
             let screenVisible = (window.screen ?? NSScreen.main)?.visibleFrame
             let maxHeight = screenVisible.map { $0.height - 24 } ?? 720
             let fitting = contentView.fittingSize
