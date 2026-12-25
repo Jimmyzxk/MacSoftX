@@ -143,6 +143,13 @@ public struct MenuBarBubbleView: View {
         .padding(14)
         .frame(width: Self.panelWidth, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
+        .background {
+            ZStack {
+                MenuBarGlassBackdrop(appearance: appearanceManager.appearance)
+                DesignSystem.Colors.canvas.opacity(0.62)
+            }
+            .ignoresSafeArea()
+        }
         .clipped()
         .background(
             MenuBarPanelConfigurator(
@@ -168,17 +175,19 @@ public struct MenuBarBubbleView: View {
     private var statusHeader: some View {
         HStack(alignment: .center, spacing: 10) {
             ZStack {
-                RoundedRectangle(cornerRadius: DesignSystem.CornerRadius.tile, style: .continuous)
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .fill(toneColor.opacity(0.14))
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(toneColor.opacity(0.22), lineWidth: 0.5)
                 if tone == .progress {
                     ProgressView().controlSize(.small)
                 } else {
                     Image(systemName: toneSymbol)
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(toneColor)
                 }
             }
-            .frame(width: 34, height: 34)
+            .frame(width: 32, height: 32)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(headerTitle)
@@ -384,6 +393,9 @@ public struct MenuBarBubbleView: View {
                     .frame(maxWidth: .infinity)
             }
 
+            DSHairline()
+                .padding(.top, 2)
+
             HStack(spacing: 4) {
                 BubbleFooterButton("打开主窗", systemImage: "macwindow") {
                     WindowManager.openOrFocusMainWindow(openWindow: openWindow)
@@ -541,7 +553,7 @@ private struct MiniRowItem: View {
                     Button("更新") {
                         Task { await appState.update(item) }
                     }
-                    .buttonStyle(DSCapsuleButtonStyle(kind: .prominent))
+                    .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
                     .help("通过 Homebrew 下载并安装新版本，应用会先退出，更新后由 Homebrew 接管管理")
                 } else if item.providerId.lowercased() == "apps" {
                     let hasDownloadPage = !(item.infoURL ?? "").isEmpty
@@ -554,7 +566,7 @@ private struct MiniRowItem: View {
                     Button("更新") {
                         Task { await appState.update(item) }
                     }
-                    .buttonStyle(DSCapsuleButtonStyle(kind: .prominent))
+                    .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
                     .help("立即更新")
                 }
 
@@ -611,6 +623,28 @@ private struct MiniRowItem: View {
                     .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
                 }
             }
+        }
+    }
+}
+
+/// 锁定外观的弹窗玻璃底材（防止 MenuBarExtra 首次打开时外层浅色窗口与深色内卡撕裂）
+private struct MenuBarGlassBackdrop: NSViewRepresentable {
+    let appearance: AppAppearance
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .popover
+        view.blendingMode = .behindWindow
+        view.state = .active
+        view.appearance = appearance.nsAppearance
+        return view
+    }
+
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
+        let desired = appearance.nsAppearance
+        if nsView.appearance != desired {
+            nsView.appearance = desired
+            nsView.needsDisplay = true
         }
     }
 }
@@ -684,6 +718,19 @@ struct MenuBarPanelConfigurator: NSViewRepresentable {
             fatalError("init(coder:) has not been implemented")
         }
 
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            // 最早时机同步外观，防止 MenuBarExtra 首次打开时外层玻璃仍以系统浅色绘制一帧
+            if let newWindow, !AppearanceManager.isStatusBarWindow(newWindow) {
+                let desired = appearanceSetting.nsAppearance
+                newWindow.appearance = desired
+                newWindow.contentView?.appearance = desired
+                if newWindow.level == .popUpMenu {
+                    newWindow.animationBehavior = .none
+                }
+            }
+        }
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             syncWindow()
@@ -715,6 +762,10 @@ struct MenuBarPanelConfigurator: NSViewRepresentable {
             let desiredAppearance = appearanceSetting.nsAppearance
             if window.appearance != desiredAppearance {
                 window.appearance = desiredAppearance
+                contentView.appearance = desiredAppearance
+                window.viewsNeedDisplay = true
+                window.displayIfNeeded()
+                window.invalidateShadow()
             }
 
             // 2. 仅针对 MenuBarExtra 弹窗窗口禁用缩放动画与手动拉伸

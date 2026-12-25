@@ -48,10 +48,38 @@ public final class AppearanceManager: ObservableObject {
 
     @Published private(set) var saveError: String?
     private var loading = false
+    private var windowObserver: NSObjectProtocol?
 
     private init() {
         load()
         apply()
+        // MenuBarExtra(.window) 等弹窗是首次打开才懒创建的，在成为 key 窗口时立刻同步外观，
+        // 避免首帧出现系统浅色外框 + 深色内卡的割裂闪烁（仍严格跳过顶部状态栏窗口）
+        windowObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didBecomeKeyNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let window = notification.object as? NSWindow else { return }
+            MainActor.assumeIsolated {
+                self?.syncAppearance(for: window)
+            }
+        }
+    }
+
+    public func syncAppearance(for window: NSWindow) {
+        if Self.isStatusBarWindow(window) {
+            if window.appearance != nil {
+                window.appearance = nil
+            }
+            return
+        }
+        let target = appearance.nsAppearance
+        if window.appearance != target {
+            window.appearance = target
+            window.contentView?.appearance = target
+            window.invalidateShadow()
+        }
     }
 
     public func load() {
