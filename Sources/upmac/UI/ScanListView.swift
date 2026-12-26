@@ -194,9 +194,11 @@ public struct ScanListView: View {
     private func itemGroup(title: String, systemImage: String, tint: Color, items: [UpdateItem]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             DSGroupHeader(title, count: items.count, systemImage: systemImage, tint: tint)
-            LazyVStack(spacing: 0) {
-                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                    if index > 0 { DSHairline(leadingInset: 64) }
+            // 使用急切布局的 VStack 而非 LazyVStack：待更新数量通常较少，
+            // 可避免 macOS SwiftUI 在主窗已打开且后台更新 items 时偶发计数已刷新但行未物化的问题。
+            VStack(spacing: 0) {
+                ForEach(items) { item in
+                    if item.id != items.first?.id { DSHairline(leadingInset: 64) }
                     ScanRowView(
                         item: item,
                         appState: appState,

@@ -142,6 +142,17 @@ public struct CockpitView: View {
         }
     }
 
+    /// 扫描结果变更时异步标记主窗口重新布局与绘制，防止后台/非 key 状态下内容停留在旧帧
+    private func scheduleMainWindowRedraw() {
+        DispatchQueue.main.async {
+            guard let window = NSApp?.windows.first(where: { WindowManager.isMainWindow($0) && $0.isVisible }),
+                  let contentView = window.contentView else { return }
+            contentView.needsLayout = true
+            contentView.needsDisplay = true
+            window.viewsNeedDisplay = true
+        }
+    }
+
     public var body: some View {
         GeometryReader { proxy in
             let compactSidebar = isInspectorVisible && proxy.size.width < 1160
@@ -193,6 +204,12 @@ public struct CockpitView: View {
             if newTab == .allSoftware || newTab == .recommended {
                 Task { await inventoryService.ensureLoaded() }
             }
+        }
+        .onChange(of: appState.items.map(\.id)) { _, _ in
+            scheduleMainWindowRedraw()
+        }
+        .onChange(of: appState.scanState) { _, _ in
+            scheduleMainWindowRedraw()
         }
         .task {
             selfUpdate.scheduleInitialCheckIfNeeded()
