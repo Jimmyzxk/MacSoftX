@@ -333,13 +333,13 @@ public actor CaskVersionChecker {
     public static func describeError(_ error: Error) -> String {
         if let urlError = error as? URLError {
             switch urlError.code {
-            case .timedOut: return "查询超时（formulae.brew.sh 响应过慢）"
-            case .notConnectedToInternet: return "当前无网络连接"
-            case .cannotFindHost, .dnsLookupFailed: return "域名解析失败（formulae.brew.sh）"
-            case .cannotConnectToHost, .networkConnectionLost: return "与 formulae.brew.sh 连接中断"
-            case .secureConnectionFailed: return "TLS 安全连接失败"
-            case .badServerResponse: return "Homebrew API 返回异常状态"
-            default: return "请求失败：\(urlError.localizedDescription)"
+            case .timedOut: return L10n.tr("cask_check.timeout")
+            case .notConnectedToInternet: return L10n.tr("cask_check.offline")
+            case .cannotFindHost, .dnsLookupFailed: return L10n.tr("cask_check.dns")
+            case .cannotConnectToHost, .networkConnectionLost: return L10n.tr("cask_check.disconnected")
+            case .secureConnectionFailed: return L10n.tr("cask_check.tls")
+            case .badServerResponse: return L10n.tr("cask_check.bad_response")
+            default: return L10n.format("cask_check.request_failed", urlError.localizedDescription)
             }
         }
         if let providerError = error as? ProviderError {
@@ -501,7 +501,7 @@ public actor CaskVersionChecker {
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         if http.statusCode == 404 { return nil }
         guard (200...299).contains(http.statusCode) else {
-            throw ProviderError.commandFailed("Homebrew API 返回 HTTP \(http.statusCode)")
+            throw ProviderError.commandFailed(L10n.format("cask_check.http", http.statusCode))
         }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let version = json["version"] as? String, !version.trimmingCharacters(in: .whitespaces).isEmpty,

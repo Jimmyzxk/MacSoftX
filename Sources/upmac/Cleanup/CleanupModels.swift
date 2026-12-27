@@ -14,6 +14,22 @@ public enum ScatteredFileCategory: String, Codable, Equatable, Sendable, CaseIte
     case launchDaemons = "系统守护"
     case other = "其他"
 
+    public var displayName: String {
+        switch self {
+        case .app: return L10n.tr("cat.app")
+        case .preferences: return L10n.tr("cat.preferences")
+        case .applicationSupport: return L10n.tr("cat.application_support")
+        case .caches: return L10n.tr("cat.caches")
+        case .savedState: return L10n.tr("cat.saved_state")
+        case .containers: return L10n.tr("cat.containers")
+        case .groupContainers: return L10n.tr("cat.group_containers")
+        case .logs: return L10n.tr("cat.logs")
+        case .launchAgents: return L10n.tr("cat.launch_agents")
+        case .launchDaemons: return L10n.tr("cat.launch_daemons")
+        case .other: return L10n.tr("cat.other")
+        }
+    }
+
     public var isSafeDefault: Bool {
         switch self {
         case .caches, .logs, .savedState:
@@ -92,16 +108,16 @@ public enum UninstallError: LocalizedError, Equatable, Sendable {
     public var errorDescription: String? {
         switch self {
         case .appleSystemAppProtected(let name, let id):
-            return "安全红线保护：\(name) (\(id ?? "系统级")) 为 Apple 核心应用，禁止卸载。"
+            return L10n.format("uninstall.error.protected", name, id ?? L10n.tr("common.system_level"))
         case .packageManagerMissing(let tool):
-            return "未检测到包管理器工具：\(tool)，无法执行卸载。"
+            return L10n.format("uninstall.error.manager_missing", tool)
         case .commandFailed(let cmd, let code, let err):
-            return "卸载命令执行失败 [退出码 \(code)]：\(cmd)\n\(err)"
+            return L10n.format("uninstall.error.command_failed", code, cmd, err)
         case .fileTrashFailed(let path, let reason):
-            return "移入废纸篓失败 (\(path))：\(reason)"
+            return L10n.format("uninstall.error.trash_failed", path, reason)
         case .unsupported(let reason): return reason
         case .nothingSelected:
-            return "未选择任何清理项目。"
+            return L10n.tr("uninstall.error.nothing_selected")
         }
     }
 }
@@ -190,12 +206,19 @@ public enum LeftoverCategory: String, Codable, Equatable, Sendable, CaseIterable
         self == .safe
     }
 
+    public var displayName: String {
+        switch self {
+        case .safe: return L10n.tr("leftover.group.safe")
+        case .caution: return L10n.tr("leftover.group.caution")
+        }
+    }
+
     public var subtitle: String {
         switch self {
         case .safe:
-            return "临时缓存与日志，清理不影响数据，默认勾选"
+            return L10n.tr("leftover.group.safe.desc")
         case .caution:
-            return "偏好设置与数据目录，清理后将重置配置，需谨慎勾选"
+            return L10n.tr("leftover.group.caution.desc")
         }
     }
 }
@@ -205,6 +228,14 @@ public enum LeftoverConfidence: String, Codable, Equatable, Sendable, CaseIterab
     case confirmed = "确认残留"
     case suspected = "疑似残留"
     case toConfirm = "待确认"
+
+    public var displayName: String {
+        switch self {
+        case .confirmed: return L10n.tr("leftover.conf.confirmed")
+        case .suspected: return L10n.tr("leftover.conf.suspected")
+        case .toConfirm: return L10n.tr("leftover.conf.to_confirm")
+        }
+    }
 }
 
 /// 孤儿残留条目
@@ -310,11 +341,11 @@ extension LeftoverCleanupResult {
         return failedCount > 0 ? .partial : .success
     }
     var summary: String {
-        let moved = "已将 \(trashedCount) 项移入废纸篓，共 \(formattedFreedSize)"
+        let moved = L10n.format("leftover.result.moved", trashedCount, formattedFreedSize)
         switch outcome {
         case .success: return moved
-        case .partial: return moved + "，另有 \(failedCount) 项失败"
-        case .failure: return "清理失败，\(failedCount) 项未能移入废纸篓"
+        case .partial: return moved + L10n.format("leftover.result.partial_suffix", failedCount)
+        case .failure: return L10n.format("leftover.result.failed", failedCount)
         }
     }
 }

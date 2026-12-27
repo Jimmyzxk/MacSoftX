@@ -283,7 +283,7 @@ public final class GemProvider: UpdateProvider, @unchecked Sendable {
                 return await filterSystemRubyGems(annotated, gemPath: gemPath)
             }
             let err = result.stderr.isEmpty ? result.stdout : result.stderr
-            throw ProviderError.parsingFailed("gem outdated 失败 (exit \(result.exitCode)): \(err.prefix(200))")
+            throw ProviderError.parsingFailed(L10n.format("gem.outdated_failed", result.exitCode, String(err.prefix(200))))
         }
 
         let parsed = GemOutdatedParser.parse(result.stdout)
@@ -293,7 +293,7 @@ public final class GemProvider: UpdateProvider, @unchecked Sendable {
 
     public func update(_ item: UpdateItem) async throws -> UpdateResult {
         if item.isSystemComponent {
-            return UpdateResult(ok: false, newVersion: nil, message: "macOS 自带组件，随系统更新")
+            return UpdateResult(ok: false, newVersion: nil, message: L10n.tr("gem.system_component"))
         }
 
         guard let gemPath = await getExecutablePath() else {

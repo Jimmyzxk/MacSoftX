@@ -32,9 +32,16 @@ if [ -f "${PROJECT_DIR}/design/concepts/menuicon-template@1x.png" ]; then
     cp "${PROJECT_DIR}/design/concepts/menuicon-template@1x.png" "${RESOURCES_DIR}/"
     cp "${PROJECT_DIR}/design/concepts/menuicon-template@2x.png" "${RESOURCES_DIR}/"
 fi
+# 拷贝多语言资源目录（zh-Hans / en）
+for lproj in zh-Hans.lproj en.lproj; do
+    if [ -d "${PROJECT_DIR}/Sources/upmac/Resources/${lproj}" ]; then
+        rm -rf "${RESOURCES_DIR}/${lproj}"
+        cp -R "${PROJECT_DIR}/Sources/upmac/Resources/${lproj}" "${RESOURCES_DIR}/"
+    fi
+done
 
 # 4. 写入 Info.plist 纯文本（支持 RELEASE_VERSION 环境变量覆盖版本号）
-APP_VERSION="${RELEASE_VERSION:-1.0.17}"
+APP_VERSION="${RELEASE_VERSION:-1.1.0}"
 cat > "${CONTENTS_DIR}/Info.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -56,6 +63,13 @@ cat > "${CONTENTS_DIR}/Info.plist" << EOF
     <string>1</string>
     <key>CFBundleShortVersionString</key>
     <string>${APP_VERSION}</string>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>zh-Hans</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>zh-Hans</string>
+        <string>en</string>
+    </array>
     <key>LSMinimumSystemVersion</key>
     <string>15.0</string>
     <key>LSUIElement</key>

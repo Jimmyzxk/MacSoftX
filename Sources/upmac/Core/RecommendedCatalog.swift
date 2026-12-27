@@ -9,6 +9,15 @@ public enum RecommendedCategory: String, CaseIterable, Identifiable, Sendable {
 
     public var id: String { rawValue }
 
+    public var displayName: String {
+        switch self {
+        case .aiApps: return L10n.tr("recommended.cat.ai_apps")
+        case .aiCLI: return L10n.tr("recommended.cat.ai_cli")
+        case .devTools: return L10n.tr("recommended.cat.dev_tools")
+        case .utilities: return L10n.tr("recommended.cat.utilities")
+        }
+    }
+
     public var systemImage: String {
         switch self {
         case .aiApps: return "sparkles"
@@ -62,6 +71,12 @@ public struct RecommendedItem: Identifiable, Sendable, Equatable {
     public let symbol: String
 
     public var id: String { "\(kind.rawValue):\(token)" }
+
+    public var localizedSummary: String {
+        let key = "rec.\(token)"
+        let localized = L10n.tr(key)
+        return localized == key ? summary : localized
+    }
 
     public var installArguments: [String] {
         switch kind {
@@ -394,7 +409,9 @@ public enum RecommendedCatalog {
             return item.name.lowercased().contains(q)
                 || item.token.lowercased().contains(q)
                 || item.summary.lowercased().contains(q)
+                || item.localizedSummary.lowercased().contains(q)
                 || item.category.rawValue.lowercased().contains(q)
+                || item.category.displayName.lowercased().contains(q)
         }
     }
 
@@ -498,11 +515,11 @@ public final class RecommendedInstallService: ObservableObject {
     ) async {
         guard activeItemId == nil else { return }
         guard CaskInstaller.isValidToken(item.token) else {
-            statuses[item.id] = .failed(message: "软件标识不合法，已拒绝执行")
+            statuses[item.id] = .failed(message: L10n.tr("recommended.install.invalid_token"))
             return
         }
         guard let brewPath else {
-            statuses[item.id] = .failed(message: "未检测到 Homebrew，请先安装 brew 后重试")
+            statuses[item.id] = .failed(message: L10n.tr("recommended.install.no_brew"))
             return
         }
 
@@ -517,7 +534,7 @@ public final class RecommendedInstallService: ObservableObject {
         do {
             let result = try await exec(brewPath, item.installArguments, 600)
             if result.exitCode == 0 {
-                statuses[item.id] = .installed(message: "已通过 Homebrew 安装")
+                statuses[item.id] = .installed(message: L10n.tr("recommended.install.success"))
                 await inventoryService.refresh()
             } else {
                 let errText = result.stderr.isEmpty ? result.stdout : result.stderr
@@ -528,16 +545,16 @@ public final class RecommendedInstallService: ObservableObject {
                     errorText: errText
                 )
                 if mapped.ok {
-                    statuses[item.id] = .installed(message: mapped.message ?? "已安装")
+                    statuses[item.id] = .installed(message: mapped.message ?? L10n.tr("common.installed"))
                     await inventoryService.refresh()
                 } else {
-                    statuses[item.id] = .failed(message: mapped.message ?? "安装失败，请检查日志后重试")
+                    statuses[item.id] = .failed(message: mapped.message ?? L10n.tr("recommended.install.failed_generic"))
                 }
             }
         } catch let error as ProviderError where error == .timedOut {
-            statuses[item.id] = .failed(message: "安装超时（已等待 10 分钟），请检查网络或改用终端安装")
+            statuses[item.id] = .failed(message: L10n.tr("recommended.install.timeout"))
         } catch {
-            statuses[item.id] = .failed(message: "安装失败：\(error.localizedDescription)")
+            statuses[item.id] = .failed(message: L10n.format("recommended.install.error", error.localizedDescription))
         }
     }
 }

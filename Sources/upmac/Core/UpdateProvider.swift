@@ -33,8 +33,8 @@ public struct UpdateItem: Identifiable, Codable, Sendable, Equatable {
     var targetVersion: String { latestVersion ?? currentVersion }
     var takesOverWithBrew: Bool { providerId == "apps" && caskToken?.isEmpty == false }
     var progressMessage: String {
-        if takesOverWithBrew { return "通过 Homebrew 下载中，完成后由 Homebrew 接管后续更新" }
-        return "正在通过 \(EcosystemTheme.displayName(for: providerId)) 执行更新…"
+        if takesOverWithBrew { return L10n.tr("app.update.progress.adopt") }
+        return L10n.format("app.update.progress.provider", EcosystemTheme.displayName(for: providerId))
     }
 
     public var id: String {
@@ -103,23 +103,23 @@ public enum ProviderError: Error, Sendable, Equatable, LocalizedError {
     case commandFailed(String)
     case parsingFailed(String)
 
-    /// 面向用户的中文文案（docs/08 §6.6 状态诚实性：不向用户抛技术黑话）
+    /// 面向用户的本地化文案（docs/08 §6.6 状态诚实性：不向用户抛技术黑话）
     public var errorDescription: String? {
         switch self {
         case .managerMissing(let path):
-            return "未找到 \(Self.displayName(for: path))，请先安装后再试"
+            return L10n.format("provider.error.missing", Self.displayName(for: path))
         case .sudoRequired:
-            return "此更新需要管理员权限，请前往终端手动执行"
+            return L10n.tr("provider.error.sudo")
         case .loginRequired:
-            return "此更新需要登录凭据，请先在对应工具中完成登录"
+            return L10n.tr("provider.error.login")
         case .timedOut:
-            return "获取更新信息超时，请检查网络后重试"
+            return L10n.tr("provider.error.timeout")
         case .unsupportedCommand:
-            return "当前工具版本不支持此命令，请升级后重试"
+            return L10n.tr("provider.error.unsupported")
         case .commandFailed:
-            return "工具执行失败，请检查网络和工具配置后重试"
+            return L10n.tr("provider.error.command_failed")
         case .parsingFailed:
-            return "解析返回结果失败，对应工具的输出格式可能已变化"
+            return L10n.tr("provider.error.parse_failed")
         }
     }
 
@@ -143,7 +143,7 @@ public enum ProviderError: Error, Sendable, Equatable, LocalizedError {
 
     private static func displayName(for path: String) -> String {
         let name = (path as NSString).lastPathComponent
-        return name.isEmpty ? "所需工具" : name
+        return name.isEmpty ? L10n.tr("common.required_tool") : name
     }
 }
 
@@ -156,7 +156,7 @@ public struct UpdateResult: Codable, Sendable, Equatable {
 
     static func commandFailure(_ detail: String) -> UpdateResult {
         let message = detail.lowercased().contains("permission denied")
-            ? "权限不足，请检查安装目录权限后重试" : "更新失败，请检查网络和工具配置后重试"
+            ? L10n.tr("provider.error.permission_denied") : L10n.tr("app.update.failed_network")
         return UpdateResult(ok: false, message: message, debugDescription: detail)
     }
 

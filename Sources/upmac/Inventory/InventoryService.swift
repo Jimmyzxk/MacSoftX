@@ -307,7 +307,7 @@ public final class InventoryService: ObservableObject {
                     let parsed = try BrewListParser.parseDetailed(res.stdout)
                     return (parsed.formulae, parsed.casks, nil)
                 } catch {
-                    return ([], [], "brew list 解析失败: \(error.localizedDescription)")
+                    return ([], [], L10n.format("inventory.error.brew_parse", error.localizedDescription))
                 }
             } else {
                 // 兼容回退尝试旧版旗标 brew list --json
@@ -318,10 +318,10 @@ public final class InventoryService: ObservableObject {
                 }
 
                 let errText = res.stderr.isEmpty ? res.stdout : res.stderr
-                return ([], [], "brew list 退出码 \(res.exitCode): \(errText.prefix(120))")
+                return ([], [], L10n.format("inventory.error.brew_exit", res.exitCode, String(errText.prefix(120))))
             }
         } catch {
-            return ([], [], "brew list 执行失败: \(error.localizedDescription)")
+            return ([], [], L10n.format("inventory.error.brew_exec", error.localizedDescription))
         }
     }
 
@@ -334,10 +334,10 @@ public final class InventoryService: ObservableObject {
                 return (entries, nil)
             } else {
                 let errText = res.stderr.isEmpty ? res.stdout : res.stderr
-                return ([], "mas list 退出码 \(res.exitCode): \(errText.prefix(120))")
+                return ([], L10n.format("inventory.error.mas_exit", res.exitCode, String(errText.prefix(120))))
             }
         } catch {
-            return ([], "mas list 执行失败: \(error.localizedDescription)")
+            return ([], L10n.format("inventory.error.mas_exec", error.localizedDescription))
         }
     }
 
@@ -354,10 +354,10 @@ public final class InventoryService: ObservableObject {
                 return (items, nil)
             } else {
                 let errText = res.stderr.isEmpty ? res.stdout : res.stderr
-                return ([], "npm ls 退出码 \(res.exitCode): \(errText.prefix(120))")
+                return ([], L10n.format("inventory.error.npm_exit", res.exitCode, String(errText.prefix(120))))
             }
         } catch {
-            return ([], "npm ls 执行失败: \(error.localizedDescription)")
+            return ([], L10n.format("inventory.error.npm_exec", error.localizedDescription))
         }
     }
 
@@ -370,14 +370,14 @@ public final class InventoryService: ObservableObject {
                     let items = try PipxListParser.parse(res.stdout)
                     return (items, nil)
                 } catch {
-                    return ([], "pipx list 解析失败: \(error.localizedDescription)")
+                    return ([], L10n.format("inventory.error.pipx_parse", error.localizedDescription))
                 }
             } else {
                 let errText = res.stderr.isEmpty ? res.stdout : res.stderr
-                return ([], "pipx list 退出码 \(res.exitCode): \(errText.prefix(120))")
+                return ([], L10n.format("inventory.error.pipx_exit", res.exitCode, String(errText.prefix(120))))
             }
         } catch {
-            return ([], "pipx list 执行失败: \(error.localizedDescription)")
+            return ([], L10n.format("inventory.error.pipx_exec", error.localizedDescription))
         }
     }
 
@@ -390,10 +390,10 @@ public final class InventoryService: ObservableObject {
                 return (items, nil)
             } else {
                 let errText = res.stderr.isEmpty ? res.stdout : res.stderr
-                return ([], "uv tool list 退出码 \(res.exitCode): \(errText.prefix(120))")
+                return ([], L10n.format("inventory.error.uv_exit", res.exitCode, String(errText.prefix(120))))
             }
         } catch {
-            return ([], "uv tool list 执行失败: \(error.localizedDescription)")
+            return ([], L10n.format("inventory.error.uv_exec", error.localizedDescription))
         }
     }
 
@@ -406,10 +406,10 @@ public final class InventoryService: ObservableObject {
                 return (items, nil)
             } else {
                 let errText = res.stderr.isEmpty ? res.stdout : res.stderr
-                return ([], "gem list 退出码 \(res.exitCode): \(errText.prefix(120))")
+                return ([], L10n.format("inventory.error.gem_exit", res.exitCode, String(errText.prefix(120))))
             }
         } catch {
-            return ([], "gem list 执行失败: \(error.localizedDescription)")
+            return ([], L10n.format("inventory.error.gem_exec", error.localizedDescription))
         }
     }
 
@@ -424,7 +424,7 @@ public final class InventoryService: ObservableObject {
                 let items = CargoListParser.parse(res.stdout)
                 return (items, nil)
             } else {
-                firstError = "cargo install-update 退出码 \(res.exitCode)"
+                firstError = L10n.format("inventory.error.cargo_first", res.exitCode)
             }
         } catch {
             firstError = error.localizedDescription
@@ -438,10 +438,10 @@ public final class InventoryService: ObservableObject {
                 return (items, nil)
             } else {
                 let errText = fallbackRes.stderr.isEmpty ? fallbackRes.stdout : fallbackRes.stderr
-                return ([], "cargo 失败: (1) \(firstError ?? "未知"); (2) cargo install --list 退出码 \(fallbackRes.exitCode): \(errText.prefix(80))")
+                return ([], L10n.format("inventory.error.cargo_fallback_exit", firstError ?? L10n.tr("common.unknown"), fallbackRes.exitCode, String(errText.prefix(80))))
             }
         } catch {
-            return ([], "cargo 失败: (1) \(firstError ?? "未知"); (2) \(error.localizedDescription)")
+            return ([], L10n.format("inventory.error.cargo_fallback_exec", firstError ?? L10n.tr("common.unknown"), error.localizedDescription))
         }
     }
 }

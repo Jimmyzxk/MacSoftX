@@ -14,6 +14,7 @@ public struct MenuBarBubbleView: View {
     @ObservedObject var appState: AppState
     @ObservedObject private var selfUpdate = SelfUpdateService.shared
     @ObservedObject private var appearanceManager = AppearanceManager.shared
+    @ObservedObject private var languageManager = LanguageManager.shared
     @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -48,29 +49,29 @@ public struct MenuBarBubbleView: View {
 
     private var headerTitle: String {
         switch tone {
-        case .progress: return "正在扫描…"
-        case .pending: return "\(appState.remainingCount) 项待更新"
+        case .progress: return L10n.tr("bubble.title.progress")
+        case .pending: return L10n.format("bubble.title.pending", appState.remainingCount)
         case .warning:
-            return appState.items.isEmpty ? "本次扫描未完成" : "部分来源未完成扫描"
-        case .handoff: return "已移交 \(handoffCount) 项"
-        case .latest: return "已是最新"
-        case .idle: return "尚未完成扫描"
+            return appState.items.isEmpty ? L10n.tr("bubble.title.warning.empty") : L10n.tr("bubble.title.warning.partial")
+        case .handoff: return L10n.format("bubble.title.handoff", handoffCount)
+        case .latest: return L10n.tr("bubble.title.latest")
+        case .idle: return L10n.tr("bubble.title.idle")
         }
     }
 
     private var headerSubtitle: String {
-        if appState.isLoading { return "正在检查各来源…" }
+        if appState.isLoading { return L10n.tr("bubble.subtitle.checking") }
         var parts: [String] = []
         if tone == .handoff {
-            parts.append("等待应用自行完成更新")
+            parts.append(L10n.tr("bubble.subtitle.handoff"))
         }
         if !appState.lastErrors.isEmpty && tone != .warning {
-            parts.append("\(appState.lastErrors.count) 个来源获取失败")
+            parts.append(L10n.format("bubble.subtitle.failed", appState.lastErrors.count))
         }
         if let lastScan = appState.lastScanDate {
-            parts.append("上次扫描 \(lastScan.formatted(date: .omitted, time: .shortened))")
+            parts.append(L10n.format("bubble.subtitle.last_scan", L10n.formatShortTime(lastScan)))
         } else if parts.isEmpty {
-            parts.append("尚未扫描")
+            parts.append(L10n.tr("bubble.subtitle.not_scanned"))
         }
         return parts.joined(separator: " · ")
     }
@@ -98,7 +99,7 @@ public struct MenuBarBubbleView: View {
 
     /// 决定气泡内容高度的摘要键，变化时强制 MenuBarPanelConfigurator 重新同步窗口高度
     private var panelContentKey: String {
-        "\(appState.items.count)|\(appState.remainingCount)|\(appState.lastErrors.count)|\(appState.isLoading)|\(appState.isUpdatingAll)|\(handoffCount)|\(errorBannerHidden)|\(selfUpdate.availableRelease?.version ?? "")"
+        "\(appState.items.count)|\(appState.remainingCount)|\(appState.lastErrors.count)|\(appState.isLoading)|\(appState.isUpdatingAll)|\(handoffCount)|\(errorBannerHidden)|\(selfUpdate.availableRelease?.version ?? "")|\(languageManager.resolvedCode)"
     }
 
     // MARK: - Body
@@ -115,12 +116,12 @@ public struct MenuBarBubbleView: View {
                         Image(systemName: "arrow.down.circle.fill")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(Color.accentColor)
-                        Text("Macsoft X v\(release.version) 可用")
+                        Text(L10n.format("bubble.self_update.available", release.version))
                             .font(DesignSystem.Typography.meta.weight(.semibold))
                             .foregroundStyle(DesignSystem.Colors.textPrimary)
                             .lineLimit(1)
                         Spacer(minLength: 4)
-                        Text("前往更新")
+                        Text(L10n.tr("bubble.self_update.action"))
                             .font(DesignSystem.Typography.meta.weight(.semibold))
                             .foregroundStyle(Color.accentColor)
                     }
@@ -162,13 +163,13 @@ public struct MenuBarBubbleView: View {
             // 新一轮出现错误时重新亮出横幅
             errorBannerHidden = false
         }
-        .alert("有更新正在进行", isPresented: $appState.pendingQuitConfirmation) {
-            Button("仍然退出", role: .destructive) {
+        .alert(L10n.tr("quit.alert.title"), isPresented: $appState.pendingQuitConfirmation) {
+            Button(L10n.tr("quit.alert.confirm"), role: .destructive) {
                 NSApplication.shared.terminate(nil)
             }
-            Button("取消", role: .cancel) {}
+            Button(L10n.tr("common.cancel"), role: .cancel) {}
         } message: {
-            Text("退出将中断正在进行的更新。确定要退出吗？")
+            Text(L10n.tr("quit.alert.message"))
         }
     }
 
@@ -221,8 +222,8 @@ public struct MenuBarBubbleView: View {
             .buttonStyle(.plain)
             .onHover { isRefreshHovered = $0 }
             .disabled(appState.isLoading || appState.isUpdatingAll)
-            .help("立即扫描")
-            .accessibilityLabel("立即扫描")
+            .help(L10n.tr("common.scan_now"))
+            .accessibilityLabel(L10n.tr("common.scan_now"))
         }
     }
 
@@ -231,7 +232,7 @@ public struct MenuBarBubbleView: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(DesignSystem.Colors.warning)
-            Text("\(appState.lastErrors.count) 个来源获取失败，结果可能不完整")
+            Text(L10n.format("bubble.error_banner", appState.lastErrors.count))
                 .font(DesignSystem.Typography.meta)
                 .foregroundStyle(DesignSystem.Colors.textPrimary)
                 .lineLimit(1)
@@ -247,7 +248,7 @@ public struct MenuBarBubbleView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("收起提示")
+            .accessibilityLabel(L10n.tr("bubble.error_banner.close"))
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
@@ -264,13 +265,13 @@ public struct MenuBarBubbleView: View {
                 emptyPanel(
                     symbol: "exclamationmark.triangle.fill",
                     tint: DesignSystem.Colors.warning,
-                    title: "\(appState.lastErrors.count) 个来源获取失败",
-                    subtitle: "无法确认是否有可用更新，请检查网络或对应工具"
+                    title: L10n.format("bubble.empty.failed.title", appState.lastErrors.count),
+                    subtitle: L10n.tr("bubble.empty.failed.subtitle")
                 )
             } else if !appState.canShowLatest {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text(appState.isLoading ? "正在检查更新…" : "等待扫描完成")
+                    Text(appState.isLoading ? L10n.tr("bubble.empty.loading") : L10n.tr("bubble.empty.waiting"))
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textSecondary)
                 }
@@ -281,8 +282,8 @@ public struct MenuBarBubbleView: View {
                 emptyPanel(
                     symbol: "checkmark",
                     tint: DesignSystem.Colors.success,
-                    title: "所有软件均是最新版本",
-                    subtitle: "有新版本时会在这里提醒你"
+                    title: L10n.tr("bubble.empty.latest.title"),
+                    subtitle: L10n.tr("bubble.empty.latest.subtitle")
                 )
             }
         } else {
@@ -297,7 +298,7 @@ public struct MenuBarBubbleView: View {
                         WindowManager.openOrFocusMainWindow(openWindow: openWindow)
                     } label: {
                         HStack(spacing: 4) {
-                            Text("还有 \(appState.items.count - 5) 项，在主窗口查看")
+                            Text(L10n.format("bubble.more_items", appState.items.count - 5))
                             Image(systemName: "chevron.right")
                                 .font(.system(size: 8, weight: .bold))
                         }
@@ -353,9 +354,9 @@ public struct MenuBarBubbleView: View {
     }
 
     private var updateAllHelp: String {
-        if directUpdateCount == 0 && manualOnlyCount > 0 { return "剩余项目都需要在应用内或终端中处理" }
-        if directUpdateCount == 0 { return "没有可一键更新的项目" }
-        return "一键更新 \(directUpdateCount) 项"
+        if directUpdateCount == 0 && manualOnlyCount > 0 { return L10n.tr("bubble.update_all.help.manual_only") }
+        if directUpdateCount == 0 { return L10n.tr("bubble.update_all.help.none") }
+        return L10n.format("bubble.update_all.help.count", directUpdateCount)
     }
 
     private var footer: some View {
@@ -367,13 +368,13 @@ public struct MenuBarBubbleView: View {
                     if appState.isUpdatingAll {
                         ProgressView().controlSize(.mini).tint(.white)
                         if let prog = appState.updateAllProgress, prog.total > 0 {
-                            Text("更新中 \(prog.current)/\(prog.total)…").monospacedDigit()
+                            Text(L10n.format("bubble.updating.progress", prog.current, prog.total)).monospacedDigit()
                         } else {
-                            Text("更新中…")
+                            Text(L10n.tr("bubble.updating"))
                         }
                     } else {
                         Image(systemName: "arrow.down.circle.fill")
-                        Text(directUpdateCount > 0 ? "全部更新（\(directUpdateCount)）" : "全部更新")
+                        Text(directUpdateCount > 0 ? L10n.format("bubble.update_all.count", directUpdateCount) : L10n.tr("common.update_all"))
                             .monospacedDigit()
                     }
                 }
@@ -384,8 +385,8 @@ public struct MenuBarBubbleView: View {
 
             if !appState.isUpdatingAll, manualOnlyCount > 0 {
                 Text(directUpdateCount == 0
-                     ? "剩余 \(manualOnlyCount) 项需在应用内或终端中处理"
-                     : "另有 \(manualOnlyCount) 项需手动处理，可在主窗查看")
+                     ? L10n.format("bubble.manual_only.all", manualOnlyCount)
+                     : L10n.format("bubble.manual_only.extra", manualOnlyCount))
                     .font(DesignSystem.Typography.meta)
                     .foregroundStyle(DesignSystem.Colors.textTertiary)
                     .multilineTextAlignment(.center)
@@ -397,13 +398,13 @@ public struct MenuBarBubbleView: View {
                 .padding(.top, 2)
 
             HStack(spacing: 4) {
-                BubbleFooterButton("打开主窗", systemImage: "macwindow") {
+                BubbleFooterButton(L10n.tr("bubble.footer.open_main"), systemImage: "macwindow") {
                     WindowManager.openOrFocusMainWindow(openWindow: openWindow)
                 }
-                BubbleFooterButton("设置", systemImage: "gearshape") {
+                BubbleFooterButton(L10n.tr("common.settings"), systemImage: "gearshape") {
                     WindowManager.openOrFocusSettingsWindow(openWindow: openWindow)
                 }
-                BubbleFooterButton("退出", systemImage: "power") {
+                BubbleFooterButton(L10n.tr("common.quit"), systemImage: "power") {
                     requestQuit(appState: appState)
                 }
             }
@@ -462,6 +463,7 @@ private struct BubbleFooterButton: View {
                     .font(.system(size: 11, weight: .medium))
                 Text(title)
                     .font(DesignSystem.Typography.meta.weight(.medium))
+                    .lineLimit(1)
             }
             .foregroundStyle(isHovered ? DesignSystem.Colors.textPrimary : DesignSystem.Colors.textSecondary)
             .frame(maxWidth: .infinity)
@@ -538,36 +540,36 @@ private struct MiniRowItem: View {
     @ViewBuilder
     private var miniActionArea: some View {
         if item.isSystemComponent {
-            DSBadge("系统组件", color: DesignSystem.Colors.systemBadge)
-                .help("macOS 自带组件，随系统更新")
+            DSBadge(L10n.tr("status.system_component"), color: DesignSystem.Colors.systemBadge)
+                .help(L10n.tr("bubble.badge.system.help"))
         } else if item.requiresLogin {
-            DSBadge(neutral: "需登录")
-                .help("需要登录账户后方可更新")
+            DSBadge(neutral: L10n.tr("status.requires_login"))
+                .help(L10n.tr("bubble.badge.login.help"))
         } else if item.needsSudo {
-            DSBadge("需管理员", color: DesignSystem.Colors.warning)
-                .help("需要管理员提权，请在终端中使用 sudo 命令执行更新")
+            DSBadge(L10n.tr("status.needs_sudo"), color: DesignSystem.Colors.warning)
+                .help(L10n.tr("bubble.badge.sudo.help"))
         } else {
             switch status {
             case .idle:
                 if item.takesOverWithBrew {
-                    Button("更新") {
+                    Button(L10n.tr("common.update")) {
                         Task { await appState.update(item) }
                     }
                     .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
-                    .help("通过 Homebrew 下载并安装新版本，应用会先退出，更新后由 Homebrew 接管管理")
+                    .help(L10n.tr("bubble.row.adopt.help"))
                 } else if item.providerId.lowercased() == "apps" {
                     let hasDownloadPage = !(item.infoURL ?? "").isEmpty
-                    Button(hasDownloadPage ? "下载页" : "打开") {
+                    Button(hasDownloadPage ? L10n.tr("bubble.row.download_page") : L10n.tr("common.open")) {
                         Task { await appState.update(item) }
                     }
                     .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
-                    .help(hasDownloadPage ? "打开官方下载页手动更新" : "将启动该应用并触发其内置更新检查")
+                    .help(hasDownloadPage ? L10n.tr("bubble.row.download_page.help") : L10n.tr("bubble.row.open.help"))
                 } else {
-                    Button("更新") {
+                    Button(L10n.tr("common.update")) {
                         Task { await appState.update(item) }
                     }
                     .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
-                    .help("立即更新")
+                    .help(L10n.tr("bubble.row.update.help"))
                 }
 
             case .updating:
@@ -617,7 +619,7 @@ private struct MiniRowItem: View {
                         .lineLimit(1)
                         .frame(maxWidth: 64, alignment: .trailing)
                         .help(message)
-                    Button("重试") {
+                    Button(L10n.tr("common.retry")) {
                         Task { await appState.update(item) }
                     }
                     .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))

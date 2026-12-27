@@ -97,7 +97,7 @@ public final class AppState: NSObject, ObservableObject, UNUserNotificationCente
     private func save(_ mutate: (inout [String: Any]) throws -> Void) -> Bool {
         switch StateStore.update(at: statePath, mutate) {
         case .success: persistenceError = nil; return true
-        case .failure(let error): persistenceError = "设置保存失败：" + error.localizedDescription; return false
+        case .failure(let error): persistenceError = L10n.format("app.state.save_failed", error.localizedDescription); return false
         }
     }
 
@@ -214,7 +214,7 @@ public final class AppState: NSObject, ObservableObject, UNUserNotificationCente
             }
             guard !isQuitting else { return }
             publish(allItems)
-            if !succeeded && lastErrors.isEmpty { lastErrors["scan"] = "没有可用的扫描来源" }
+            if !succeeded && lastErrors.isEmpty { lastErrors["scan"] = L10n.tr("app.scan.no_sources") }
             scanState = lastErrors.isEmpty ? .complete : (succeeded || !allItems.isEmpty ? .partial : .failed)
             maybeNotify()
         }
@@ -239,19 +239,19 @@ public final class AppState: NSObject, ObservableObject, UNUserNotificationCente
     @discardableResult
     public func update(_ item: UpdateItem) async -> UpdateResult {
         guard !reserved.contains(item.id), !isUpdatingAll, !updateStatuses.values.contains(.updating) else {
-            return UpdateResult(ok: false, message: "更新已在进行中")
+            return UpdateResult(ok: false, message: L10n.tr("app.update.busy"))
         }
         return await execute(item)
     }
 
     private func execute(_ item: UpdateItem) async -> UpdateResult {
-        guard !isQuitting else { return UpdateResult(ok: false, message: "正在退出") }
+        guard !isQuitting else { return UpdateResult(ok: false, message: L10n.tr("app.update.quitting")) }
         if let current = items.first(where: { $0.id == item.id }), current != item {
-            return UpdateResult(ok: false, message: "更新信息已变化，请重新选择")
+            return UpdateResult(ok: false, message: L10n.tr("app.update.changed"))
         }
         resetStaleStatus(item)
         switch updateStatuses[item.id] {
-        case .success, .handoff, .updating: return UpdateResult(ok: false, message: "此版本已处理或正在更新")
+        case .success, .handoff, .updating: return UpdateResult(ok: false, message: L10n.tr("app.update.handled"))
         default: break
         }
         targets[item.id] = item.targetVersion
@@ -260,7 +260,7 @@ public final class AppState: NSObject, ObservableObject, UNUserNotificationCente
             if let current = items.first(where: { $0.id == item.id }) { resetStaleStatus(current) }
         }
         guard let provider = providers.first(where: { $0.id == item.providerId }) else {
-            let msg = "未找到对应的更新来源"
+            let msg = L10n.tr("app.update.provider_missing")
             updateStatuses[item.id] = .failure(message: msg)
             return UpdateResult(ok: false, newVersion: nil, message: msg)
         }
@@ -270,17 +270,17 @@ public final class AppState: NSObject, ObservableObject, UNUserNotificationCente
             let result = try await provider.update(item)
             if result.ok {
                 if result.autoUpdated == false {
-                    updateStatuses[item.id] = .handoff(message: result.message ?? "已打开应用")
+                    updateStatuses[item.id] = .handoff(message: result.message ?? L10n.tr("app.update.opened_app"))
                 } else {
                     updateStatuses[item.id] = .success(newVersion: result.newVersion ?? item.latestVersion)
                 }
             } else {
-                updateStatuses[item.id] = .failure(message: result.message ?? "更新失败，请重试")
+                updateStatuses[item.id] = .failure(message: result.message ?? L10n.tr("app.update.failed"))
             }
             return result
         } catch {
             let providerError = error as? ProviderError
-            let msg = providerError?.localizedDescription ?? "更新失败，请检查网络和工具配置后重试"
+            let msg = providerError?.localizedDescription ?? L10n.tr("app.update.failed_network")
             updateStatuses[item.id] = .failure(message: msg)
             return UpdateResult(ok: false, message: msg, debugDescription: providerError?.debugDescription ?? error.localizedDescription)
         }
@@ -402,7 +402,7 @@ public final class AppState: NSObject, ObservableObject, UNUserNotificationCente
         if let last = lastNotifiedAt, Date().timeIntervalSince(last) < 300 { return }
         var lines = currentPending.prefix(3).map { "\($0.name) \(shortVersion($0.currentVersion)) → \(shortVersion($0.latestVersion ?? "?"))" }
         if currentPending.count > 3 {
-            lines.append("…等 \(currentPending.count) 项")
+            lines.append(L10n.format("notif.more_suffix", currentPending.count))
         }
         let names = lines.joined(separator: "\n")
         UNUserNotificationCenter.current().getNotificationSettings { [weak self] settings in
@@ -427,7 +427,7 @@ public final class AppState: NSObject, ObservableObject, UNUserNotificationCente
 
     private func sendNotification(ids: Set<String>, names: String) {
         let content = UNMutableNotificationContent()
-        content.title = "\(ids.count) 项软件可更新"
+        content.title = L10n.format("notif.title", ids.count)
         content.body = names
         content.sound = .default
         let req = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
@@ -654,6 +654,7 @@ struct upmacApp: App {
     @NSApplicationDelegateAdaptor(QuitDelegate.self) private var delegate
     @StateObject private var appState = AppState()
     @ObservedObject private var appearanceManager = AppearanceManager.shared
+    @ObservedObject private var languageManager = LanguageManager.shared
     @Environment(\.openWindow) private var openWindow
 
     private static let menuBarIcon: NSImage = BrandIconGeometry.makeMenuBarTemplateImage(pointSize: 18)
@@ -662,6 +663,7 @@ struct upmacApp: App {
         MenuBarExtra {
             MenuBarBubbleView(appState: appState)
                 .preferredColorScheme(appearanceManager.appearance.colorScheme)
+                .environment(\.locale, languageManager.effectiveLocale)
         } label: {
             HStack(spacing: 5) {
                 Image(nsImage: Self.menuBarIcon)
@@ -676,43 +678,46 @@ struct upmacApp: App {
         WindowGroup("Macsoft X", id: "main") {
             CockpitView(appState: appState)
                 .preferredColorScheme(appearanceManager.appearance.colorScheme)
+                .environment(\.locale, languageManager.effectiveLocale)
                 .syncWindowAppearance(appearanceManager.appearance)
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1160, height: 740)
         .commands {
             CommandGroup(replacing: .appSettings) {
-                Button("设置…") {
+                Button(L10n.tr("app.menu.settings")) {
                     WindowManager.openOrFocusSettingsWindow(openWindow: openWindow)
                 }
                 .keyboardShortcut(",", modifiers: .command)
             }
 
             CommandGroup(replacing: .newItem) {
-                Button("打开主窗") {
+                Button(L10n.tr("app.menu.open_main")) {
                     WindowManager.openOrFocusMainWindow(openWindow: openWindow)
                 }
                 .keyboardShortcut("o", modifiers: .command)
             }
 
             CommandGroup(replacing: .appTermination) {
-                Button("退出 Macsoft X") {
+                Button(L10n.tr("app.menu.quit")) {
                     requestQuit(appState: appState)
                 }
                 .keyboardShortcut("q", modifiers: .command)
             }
         }
 
-        Window("详情", id: "detail") {
+        Window(L10n.tr("window.detail"), id: "detail") {
             DetailFloatingView(appState: appState)
                 .preferredColorScheme(appearanceManager.appearance.colorScheme)
+                .environment(\.locale, languageManager.effectiveLocale)
                 .syncWindowAppearance(appearanceManager.appearance)
         }
         .windowResizability(.contentSize)
 
-        Window("设置", id: "settings") {
+        Window(L10n.tr("window.settings"), id: "settings") {
             SettingsView()
                 .preferredColorScheme(appearanceManager.appearance.colorScheme)
+                .environment(\.locale, languageManager.effectiveLocale)
                 .syncWindowAppearance(appearanceManager.appearance)
                 .environmentObject(appState)
         }

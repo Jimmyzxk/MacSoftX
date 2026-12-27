@@ -195,14 +195,14 @@ public final class LeftoverScanner: Sendable {
         let fm = FileManager.default
 
         guard fm.fileExists(atPath: path) else {
-            return .failure(.fileTrashFailed(path: path, reason: "文件不存在"))
+            return .failure(.fileTrashFailed(path: path, reason: L10n.tr("uninstall.safety.missing")))
         }
 
         // 1. 检查待删路径本身是否为符号链接（拒绝删除符号链接，防止外部目录劫持）
         if let attrs = try? fm.attributesOfItem(atPath: path),
            let fileType = attrs[.type] as? FileAttributeType,
            fileType == .typeSymbolicLink {
-            return .failure(.fileTrashFailed(path: path, reason: "安全防护：待删路径为符号链接，禁止删除链接本身"))
+            return .failure(.fileTrashFailed(path: path, reason: L10n.tr("uninstall.safety.symlink")))
         }
 
         // 2. 规范化并解析 realpath
@@ -216,7 +216,7 @@ public final class LeftoverScanner: Sendable {
         // 因此仅拦截真正的系统目录，路径别名交由下方白名单裁决。
         let forbiddenPrefixes = ["/System", "/usr", "/bin", "/sbin", "/etc", "/dev"]
         if resolvedPath == "/" || forbiddenPrefixes.contains(where: { resolvedPath == $0 || resolvedPath.hasPrefix($0 + "/") }) {
-            return .failure(.fileTrashFailed(path: path, reason: "安全防护：命中系统敏感目录保护"))
+            return .failure(.fileTrashFailed(path: path, reason: L10n.tr("uninstall.safety.sensitive")))
         }
 
         // 4. 显式父目录白名单匹配（必须在允许的 Library 规则库子目录下）
@@ -240,7 +240,7 @@ public final class LeftoverScanner: Sendable {
         }
 
         guard isWithinAllowed else {
-            return .failure(.fileTrashFailed(path: path, reason: "安全防护：超出允许的残留清理目录范围"))
+            return .failure(.fileTrashFailed(path: path, reason: L10n.tr("uninstall.safety.out_of_bounds")))
         }
 
         return .success(rawURL)
@@ -443,16 +443,16 @@ public enum LeftoverMatcher: Sendable {
         if category.isSafeDefault {
             // 安全类（Caches / Logs / Saved Application State）
             if isReverseDomain || clean.count >= 5 {
-                return (.confirmed, "明确应用已卸载，日志与缓存为安全残留")
+                return (.confirmed, L10n.tr("leftover.reason.confirmed"))
             } else {
-                return (.toConfirm, "名称较短缺少完整包名标识，建议手动核实原路径")
+                return (.toConfirm, L10n.tr("leftover.reason.short_name"))
             }
         } else {
             // 谨慎类（Preferences / Application Support / Containers / LaunchAgents）
             if isReverseDomain {
-                return (.suspected, "已卸载应用配置与数据残留，清理将清除历史偏好，建议按需勾选")
+                return (.suspected, L10n.tr("leftover.reason.suspected"))
             } else {
-                return (.toConfirm, "名称非标准包名格式，推断为历史衍生配置，建议核对路径")
+                return (.toConfirm, L10n.tr("leftover.reason.nonstandard"))
             }
         }
     }

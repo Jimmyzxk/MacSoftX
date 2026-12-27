@@ -338,9 +338,9 @@ enum VersionBump {
 
     var label: String {
         switch self {
-        case .major: return "大版本"
-        case .minor: return "功能更新"
-        case .patch: return "修订"
+        case .major: return L10n.tr("bump.major")
+        case .minor: return L10n.tr("bump.minor")
+        case .patch: return L10n.tr("bump.patch")
         }
     }
 
@@ -492,7 +492,7 @@ struct DSSearchField: View {
                         .foregroundStyle(DesignSystem.Colors.textTertiary)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("清除搜索")
+                .accessibilityLabel(L10n.tr("common.clear_search"))
             }
         }
         .padding(.horizontal, 9)
@@ -850,7 +850,7 @@ public enum EcosystemTheme {
         case "mas", "appstore", "app store":
             return "App Store"
         case "apps":
-            return "应用"
+            return L10n.tr("source.apps")
         case "npm":
             return "npm"
         case "pip", "pipx", "uv":
@@ -860,9 +860,9 @@ public enum EcosystemTheme {
         case "gem":
             return "RubyGems"
         case "standalone", "app":
-            return "应用"
+            return L10n.tr("source.apps")
         case "local-cli":
-            return "本地 CLI"
+            return L10n.tr("source.local_cli")
         default:
             return providerId.uppercased()
         }

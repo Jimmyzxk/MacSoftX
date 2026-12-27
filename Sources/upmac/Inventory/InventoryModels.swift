@@ -3,11 +3,25 @@ import Foundation
 public enum SoftwareKind: String, Codable, Sendable, CaseIterable {
     case app = "应用"
     case cli = "命令行"
+
+    public var displayName: String {
+        switch self {
+        case .app: return L10n.tr("kind.app")
+        case .cli: return L10n.tr("kind.cli")
+        }
+    }
 }
 
 public enum ManagementStatus: String, Codable, Sendable, CaseIterable {
     case managed = "受管"
     case unmanaged = "游离"
+
+    public var displayName: String {
+        switch self {
+        case .managed: return L10n.tr("status.managed")
+        case .unmanaged: return L10n.tr("status.unmanaged")
+        }
+    }
 }
 
 public struct InventoryItem: Identifiable, Codable, Sendable, Equatable {
@@ -104,6 +118,10 @@ enum InventorySource {
 }
 
 extension InventoryItem {
+    public var localizedSourceDisplayName: String {
+        L10n.sourceDisplayName(sourceId: sourceId, fallback: sourceDisplayName)
+    }
+
     var source: InventorySource {
         switch sourceId.lowercased() {
         case "brew-cask": return .cask

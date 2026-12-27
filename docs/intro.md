@@ -14,7 +14,7 @@ Mac 上的软件更新散在互不相通的通道里：手动拖进 `/Applicatio
 - **常用软件目录**：整理了 33 项 AI 桌面端、AI CLI、开发终端与装机工具，实时对照本机状态，支持 Homebrew 安装或跳转接管
 - **卸载与残留清理**：受管软件走原包管理器卸载，独立应用与残留经路径校验后一律 `trashItem` 移入废纸篓
 - **双通道自更新**：DMG 版校验 SHA-256、Bundle ID、版本号与签名后原子替换重启；Homebrew 托管版自动走 `brew upgrade --cask`
-- **菜单栏常驻**：图标随壁纸明暗反色并显示待更新数，支持增量通知、定时扫描、忽略规则与深浅色外观
+- **双语界面与菜单栏常驻**：支持「跟随系统 / 简体中文 / English」即时切换；图标随壁纸明暗反色并显示待更新数，支持增量通知、定时扫描、忽略规则与深浅色外观
 
 只读扫描 `npm` 与 RubyGems 时会自动探测国内镜像，不修改 `~/.npmrc` 和 gem sources。实测把 gem 扫描从 97 秒降到 28 秒。
 
@@ -29,7 +29,7 @@ brew trust jimmyzxk/tap
 brew install --cask macsoftx
 ```
 
-也可以直接下载 [Releases](https://github.com/Jimmyzxk/MacSoftX/releases/latest) 里的 `MacsoftX-1.0.17.dmg`，打开后将 `Macsoft X.app` 拖进「应用程序」。需要 **macOS 15 或更高**。
+也可以直接下载 [Releases](https://github.com/Jimmyzxk/MacSoftX/releases/latest) 里的 `MacsoftX-1.1.0.dmg`，打开后将 `Macsoft X.app` 拖进「应用程序」。需要 **macOS 15 或更高**。
 
 应用采用 ad-hoc 签名，未做 Apple 公证。首次打开需在「系统设置 → 隐私与安全性」点「仍要打开」，或执行：
 

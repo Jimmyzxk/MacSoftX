@@ -14,6 +14,14 @@ public enum CategoryFilter: String, CaseIterable, Identifiable {
     case app = "应用"
     case cli = "命令行"
     public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .all: return L10n.tr("filter.category.all")
+        case .app: return L10n.tr("filter.category.app")
+        case .cli: return L10n.tr("filter.category.cli")
+        }
+    }
 }
 
 public enum SortOrder: String, CaseIterable, Identifiable {
@@ -21,6 +29,14 @@ public enum SortOrder: String, CaseIterable, Identifiable {
     case source = "来源"
     case version = "版本"
     public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .name: return L10n.tr("sort.name")
+        case .source: return L10n.tr("sort.source")
+        case .version: return L10n.tr("sort.version")
+        }
+    }
 }
 
 /// 主窗：三栏「侧栏 · 内容画布 · 检查器」
@@ -35,6 +51,7 @@ public struct CockpitView: View {
     @ObservedObject public var appState: AppState
     @StateObject private var inventoryService: InventoryService
     @ObservedObject private var selfUpdate = SelfUpdateService.shared
+    @ObservedObject private var languageManager = LanguageManager.shared
 
     @State private var selectedTab: NavigationTab = .scan
     @State private var searchText: String = ""
@@ -215,13 +232,13 @@ public struct CockpitView: View {
             selfUpdate.scheduleInitialCheckIfNeeded()
             await inventoryService.ensureLoaded()
         }
-        .alert("有更新正在进行", isPresented: $appState.pendingQuitConfirmation) {
-            Button("仍然退出", role: .destructive) {
+        .alert(L10n.tr("quit.alert.title"), isPresented: $appState.pendingQuitConfirmation) {
+            Button(L10n.tr("quit.alert.confirm"), role: .destructive) {
                 NSApplication.shared.terminate(nil)
             }
-            Button("取消", role: .cancel) {}
+            Button(L10n.tr("common.cancel"), role: .cancel) {}
         } message: {
-            Text("退出将中断正在进行的更新。确定要退出吗？")
+            Text(L10n.tr("quit.alert.message"))
         }
     }
 
@@ -239,7 +256,7 @@ public struct CockpitView: View {
                 BrandAppIconView(size: 30)
                 VStack(alignment: .leading, spacing: 1) {
                     BrandWordmark(fontSize: 14)
-                    Text("软件更新中心")
+                    Text(L10n.tr("sidebar.subtitle"))
                         .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(DesignSystem.Colors.textTertiary)
                 }
@@ -256,10 +273,10 @@ public struct CockpitView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
-                    SidebarSectionLabel("资料库")
+                    SidebarSectionLabel(L10n.tr("sidebar.section.library"))
 
                     SidebarNavRow(
-                        title: "待更新",
+                        title: L10n.tr("sidebar.tab.scan"),
                         symbol: "arrow.down",
                         tint: Color.accentColor,
                         isSelected: selectedTab == .scan,
@@ -268,7 +285,7 @@ public struct CockpitView: View {
                     ) { select(.scan) }
 
                     SidebarNavRow(
-                        title: "全部软件",
+                        title: L10n.tr("sidebar.tab.all"),
                         symbol: "square.grid.2x2.fill",
                         tint: Color(red: 0.36, green: 0.40, blue: 0.92),
                         isSelected: selectedTab == .allSoftware && !showOnlyManualInstall,
@@ -276,7 +293,7 @@ public struct CockpitView: View {
                     ) { select(.allSoftware) }
 
                     SidebarNavRow(
-                        title: "手动安装",
+                        title: L10n.tr("sidebar.tab.manual"),
                         symbol: "hand.point.up.left.fill",
                         tint: Color(red: 0.47, green: 0.55, blue: 0.64),
                         isSelected: selectedTab == .allSoftware && showOnlyManualInstall,
@@ -284,18 +301,18 @@ public struct CockpitView: View {
                     ) { select(.allSoftware, manual: true) }
 
                     SidebarNavRow(
-                        title: "常用软件",
+                        title: L10n.tr("sidebar.tab.recommended"),
                         symbol: "sparkles",
                         tint: Color(red: 0.62, green: 0.36, blue: 0.94),
                         isSelected: selectedTab == .recommended,
                         count: RecommendedCatalog.all.count
                     ) { select(.recommended) }
 
-                    SidebarSectionLabel("维护")
+                    SidebarSectionLabel(L10n.tr("sidebar.section.maintenance"))
                         .padding(.top, 12)
 
                     SidebarNavRow(
-                        title: "卸载与清理",
+                        title: L10n.tr("sidebar.tab.cleanup"),
                         symbol: "trash.fill",
                         tint: Color(red: 0.95, green: 0.33, blue: 0.40),
                         isSelected: selectedTab == .cleanup,
@@ -303,7 +320,7 @@ public struct CockpitView: View {
                     ) { select(.cleanup) }
 
                     SidebarNavRow(
-                        title: "已忽略",
+                        title: L10n.tr("sidebar.tab.ignored"),
                         symbol: "eye.slash.fill",
                         tint: Color(red: 0.56, green: 0.56, blue: 0.60),
                         isSelected: selectedTab == .ignored,
@@ -336,7 +353,7 @@ public struct CockpitView: View {
                         Image(systemName: "arrow.down.circle.fill")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(Color.accentColor)
-                        Text("发现新版 v\(release.version)")
+                        Text(L10n.format("sidebar.new_release", release.version))
                             .font(DesignSystem.Typography.meta.weight(.semibold))
                             .foregroundStyle(Color.accentColor)
                             .lineLimit(1)
@@ -353,16 +370,16 @@ public struct CockpitView: View {
                 .buttonStyle(.plain)
                 .padding(.horizontal, 10)
                 .padding(.bottom, 8)
-                .help("打开设置并一键更新 Macsoft X")
+                .help(L10n.tr("sidebar.new_release.help"))
             }
 
             DSHairline()
                 .padding(.horizontal, 14)
             HStack(spacing: 8) {
-                SidebarFooterButton(title: "设置", symbol: "gearshape") {
+                SidebarFooterButton(title: L10n.tr("common.settings"), symbol: "gearshape") {
                     WindowManager.openOrFocusSettingsWindow(openWindow: openWindow)
                 }
-                .help("打开设置 (⌘,)")
+                .help(L10n.tr("sidebar.settings.help"))
 
                 Spacer(minLength: 4)
 
@@ -381,14 +398,19 @@ public struct CockpitView: View {
 
     private var pageTitle: String {
         switch selectedTab {
-        case .scan: return "待更新"
+        case .scan: return L10n.tr("sidebar.tab.scan")
         case .allSoftware:
-            if showOnlyManualInstall { return "手动安装" }
-            if let source = selectedSourceFilter { return source }
-            return "全部软件"
-        case .recommended: return "常用软件"
-        case .cleanup: return "卸载与清理"
-        case .ignored: return "已忽略"
+            if showOnlyManualInstall { return L10n.tr("sidebar.tab.manual") }
+            if let source = selectedSourceFilter {
+                if let match = inventoryService.items.first(where: { $0.sourceDisplayName == source || $0.sourceId == source }) {
+                    return match.localizedSourceDisplayName
+                }
+                return EcosystemTheme.displayName(for: source)
+            }
+            return L10n.tr("sidebar.tab.all")
+        case .recommended: return L10n.tr("sidebar.tab.recommended")
+        case .cleanup: return L10n.tr("sidebar.tab.cleanup")
+        case .ignored: return L10n.tr("sidebar.tab.ignored")
         }
     }
 
@@ -397,24 +419,24 @@ public struct CockpitView: View {
         case .scan:
             if appState.isLoading {
                 let n = appState.scanningProviders.count
-                return n > 0 ? "正在检查 \(n) 个来源…" : "正在扫描…"
+                return n > 0 ? L10n.format("cockpit.subtitle.checking_n", n) : L10n.tr("cockpit.subtitle.scanning")
             }
             if let last = appState.lastScanDate {
-                return "上次扫描 \(last.formatted(date: .omitted, time: .shortened)) · \(appState.providers.count) 个来源"
+                return L10n.format("cockpit.subtitle.last_scan_sources", L10n.formatShortTime(last), appState.providers.count)
             }
-            return "尚未扫描"
+            return L10n.tr("cockpit.subtitle.not_scanned")
         case .allSoftware:
-            if inventoryService.isLoading { return "正在整理软件清单…" }
+            if inventoryService.isLoading { return L10n.tr("cockpit.subtitle.inventory_loading") }
             if showOnlyManualInstall {
-                return "点选应用，在右侧检测是否可由 Homebrew 接管"
+                return L10n.tr("cockpit.subtitle.manual_hint")
             }
-            return "\(inventoryService.appCount) 个应用 · \(inventoryService.cliCount) 个命令行工具 · 覆盖 \(inventoryService.coveredSourcesCount) 个来源"
+            return L10n.format("cockpit.subtitle.inventory_summary", inventoryService.appCount, inventoryService.cliCount, inventoryService.coveredSourcesCount)
         case .recommended:
-            return "精选 AI 应用、开发工具与常用软件，通过 Homebrew 一键安装"
+            return L10n.tr("cockpit.subtitle.recommended")
         case .cleanup:
-            return "所有删除一律移入废纸篓，随时可以放回原处"
+            return L10n.tr("cockpit.subtitle.cleanup")
         case .ignored:
-            return appState.ignoreRules.isEmpty ? "被忽略的更新会出现在这里" : "\(appState.ignoreRules.count) 条忽略规则"
+            return appState.ignoreRules.isEmpty ? L10n.tr("cockpit.subtitle.ignored.empty") : L10n.format("cockpit.subtitle.ignored.count", appState.ignoreRules.count)
         }
     }
 
@@ -424,9 +446,9 @@ public struct CockpitView: View {
 
             if !searchText.isEmpty {
                 if selectedTab == .scan && allSoftwareSearchMatchCount > scanSearchMatchCount {
-                    crossPageJumpBanner(title: "全部软件中有 \(allSoftwareSearchMatchCount) 项匹配「\(searchText)」", targetTab: .allSoftware)
+                    crossPageJumpBanner(title: L10n.format("cockpit.jump.all", allSoftwareSearchMatchCount, searchText), targetTab: .allSoftware)
                 } else if selectedTab == .allSoftware && scanSearchMatchCount > allSoftwareSearchMatchCount {
-                    crossPageJumpBanner(title: "待更新中有 \(scanSearchMatchCount) 项匹配「\(searchText)」", targetTab: .scan)
+                    crossPageJumpBanner(title: L10n.format("cockpit.jump.scan", scanSearchMatchCount, searchText), targetTab: .scan)
                 }
             }
 
@@ -498,25 +520,25 @@ public struct CockpitView: View {
 
             if selectedTab == .scan || selectedTab == .allSoftware || selectedTab == .recommended {
                 DSSearchField(
-                    placeholder: selectedTab == .recommended ? "搜索推荐软件或命令行工具" : "搜索名称、来源或路径",
+                    placeholder: selectedTab == .recommended ? L10n.tr("cockpit.search.recommended") : L10n.tr("cockpit.search.default"),
                     text: $searchText,
                     width: isInspectorVisible ? 160 : 220,
                     focus: $isSearchFocused
                 )
-                .help("搜索 (⌘F)")
+                .help(L10n.tr("cockpit.search.help"))
 
                 if selectedTab == .scan || selectedTab == .allSoftware {
                     Menu {
-                        Picker("类别", selection: $categoryFilter) {
+                        Picker(L10n.tr("filter.category"), selection: $categoryFilter) {
                             ForEach(CategoryFilter.allCases) { filter in
-                                Text(filter.rawValue).tag(filter)
+                                Text(filter.displayName).tag(filter)
                             }
                         }
                         .pickerStyle(.inline)
 
-                        Picker("排序", selection: $sortOrder) {
+                        Picker(L10n.tr("filter.sort"), selection: $sortOrder) {
                             ForEach(SortOrder.allCases) { order in
-                                Text("按\(order.rawValue)排序").tag(order)
+                                Text(L10n.format("sort.by_fmt", order.displayName)).tag(order)
                             }
                         }
                         .pickerStyle(.inline)
@@ -530,7 +552,7 @@ public struct CockpitView: View {
                     .buttonStyle(.plain)
                     .menuIndicator(.hidden)
                     .fixedSize()
-                    .help(categoryFilter == .all ? "筛选与排序" : "筛选：\(categoryFilter.rawValue)")
+                    .help(categoryFilter == .all ? L10n.tr("filter.tooltip_default") : L10n.format("filter.tooltip_active", categoryFilter.displayName))
                 }
 
                 Button {
@@ -538,9 +560,9 @@ public struct CockpitView: View {
                 } label: {
                     let buttonTitle: String = {
                         switch selectedTab {
-                        case .scan: return "检查更新"
-                        case .allSoftware: return "重新整理"
-                        default: return "刷新状态"
+                        case .scan: return L10n.tr("common.check_updates")
+                        case .allSoftware: return L10n.tr("common.reorganize")
+                        default: return L10n.tr("common.refresh_status")
                         }
                     }()
                     Label(buttonTitle, systemImage: "arrow.clockwise")
@@ -548,7 +570,7 @@ public struct CockpitView: View {
                 }
                 .buttonStyle(DSCapsuleButtonStyle(kind: .secondary, compact: false))
                 .disabled(isLoading)
-                .help("立即扫描 (⌘R)")
+                .help(L10n.tr("cockpit.refresh.help"))
             }
         }
         .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
@@ -584,7 +606,7 @@ public struct CockpitView: View {
                     .foregroundStyle(DesignSystem.Colors.textPrimary)
                     .lineLimit(1)
                 Spacer()
-                Text("前往")
+                Text(L10n.tr("common.go"))
                     .font(DesignSystem.Typography.meta.weight(.semibold))
                     .foregroundStyle(DesignSystem.Colors.accent)
                 Image(systemName: "chevron.right")
@@ -609,40 +631,40 @@ public struct CockpitView: View {
             case .scan:
                 if appState.isLoading {
                     ProgressView().controlSize(.mini)
-                    Text("正在扫描：\(appState.scanningProviders.sorted().map { EcosystemTheme.displayName(for: $0) }.joined(separator: "、"))")
+                    Text(L10n.format("cockpit.footer.scanning_sources", appState.scanningProviders.sorted().map { EcosystemTheme.displayName(for: $0) }.joined(separator: languageManager.resolvedCode == "zh-Hans" ? "、" : ", ")))
                         .lineLimit(1)
                 } else if !appState.lastErrors.isEmpty {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(DesignSystem.Colors.warning)
-                    Text("\(appState.lastErrors.count) 个来源未完成扫描，结果可能不完整")
+                    Text(L10n.format("cockpit.footer.partial_errors", appState.lastErrors.count))
                 } else if appState.lastScanDate != nil {
                     Image(systemName: "checkmark.circle").foregroundStyle(DesignSystem.Colors.textTertiary)
-                    Text("\(appState.providers.count) 个来源均已完成扫描")
+                    Text(L10n.format("cockpit.footer.all_complete", appState.providers.count))
                 } else {
-                    Text("尚未扫描")
+                    Text(L10n.tr("cockpit.subtitle.not_scanned"))
                 }
             case .allSoftware:
                 if inventoryService.isLoading {
                     ProgressView().controlSize(.mini)
-                    Text("正在整理软件清单…")
+                    Text(L10n.tr("cockpit.subtitle.inventory_loading"))
                 } else if let last = inventoryService.lastScanDate {
-                    Text("清单整理于 \(last.formatted(date: .omitted, time: .shortened)) · 共 \(inventoryService.items.count) 项")
+                    Text(L10n.format("cockpit.footer.inventory_time", L10n.formatShortTime(last), inventoryService.items.count))
                 } else {
-                    Text("清单尚未整理")
+                    Text(L10n.tr("cockpit.footer.inventory_empty"))
                 }
             case .recommended:
                 Image(systemName: "checkmark.shield").foregroundStyle(DesignSystem.Colors.textTertiary)
-                Text("全部推荐软件均通过 Homebrew 官方源安装，不会静默提权")
+                Text(L10n.tr("cockpit.footer.recommended_note"))
             case .cleanup:
                 Image(systemName: "lock.shield").foregroundStyle(DesignSystem.Colors.textTertiary)
-                Text("删除前逐项核验路径与库存完整性，所有文件只会移入废纸篓")
+                Text(L10n.tr("cockpit.footer.cleanup_note"))
             case .ignored:
-                Text("恢复后，下次扫描会重新列出这些更新")
+                Text(L10n.tr("cockpit.footer.ignored_note"))
             }
 
             Spacer(minLength: 8)
 
             if (selectedTab == .scan || selectedTab == .allSoftware) && !isInspectorVisible {
-                Text("↑↓ 选择 · ⌘F 搜索 · ⌘R 扫描")
+                Text(L10n.tr("cockpit.footer.shortcuts"))
                     .foregroundStyle(DesignSystem.Colors.textTertiary)
                     .lineLimit(1)
             }
@@ -662,14 +684,14 @@ public struct CockpitView: View {
             if appState.ignoreRules.isEmpty {
                 DSEmptyStateView(
                     style: .neutral(systemImage: "eye.slash"),
-                    title: "没有被忽略的软件",
-                    subtitle: "在待更新列表中右键某一项，或在详情面板里选择「忽略」"
+                    title: L10n.tr("ignored.empty.title"),
+                    subtitle: L10n.tr("ignored.empty.subtitle")
                 )
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        DSGroupHeader("忽略规则", count: appState.ignoreRules.count) {
-                            Button("全部恢复") { appState.restoreAll() }
+                        DSGroupHeader(L10n.tr("ignored.group.title"), count: appState.ignoreRules.count) {
+                            Button(L10n.tr("common.restore_all")) { appState.restoreAll() }
                                 .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
                         }
                         LazyVStack(spacing: 0) {
@@ -826,19 +848,19 @@ private struct SidebarStatusCard: View {
 
     private var title: String {
         switch tone {
-        case .progress: return "正在检查更新"
-        case .pending: return "\(appState.remainingCount) 项更新可用"
-        case .warning: return appState.items.isEmpty ? "本次扫描未完成" : "部分来源扫描失败"
-        case .latest: return "已是最新"
-        case .idle: return "尚未完成扫描"
+        case .progress: return L10n.tr("sidebar.status.progress")
+        case .pending: return L10n.format("sidebar.status.pending", appState.remainingCount)
+        case .warning: return appState.items.isEmpty ? L10n.tr("sidebar.status.warning.empty") : L10n.tr("sidebar.status.warning.partial")
+        case .latest: return L10n.tr("sidebar.status.latest")
+        case .idle: return L10n.tr("sidebar.status.idle")
         }
     }
 
     private var subtitle: String {
-        if appState.isLoading { return "正在扫描 \(appState.scanningProviders.count) 个来源…" }
-        if tone == .warning { return "\(appState.lastErrors.count) 个来源获取失败" }
-        if let last = appState.lastScanDate { return "上次扫描 \(last.formatted(date: .omitted, time: .shortened))" }
-        return "点击开始扫描"
+        if appState.isLoading { return L10n.format("sidebar.status.sub.scanning", appState.scanningProviders.count) }
+        if tone == .warning { return L10n.format("sidebar.status.sub.failed", appState.lastErrors.count) }
+        if let last = appState.lastScanDate { return L10n.format("sidebar.status.sub.last_scan", L10n.formatShortTime(last)) }
+        return L10n.tr("sidebar.status.sub.click_scan")
     }
 
     private var tint: Color {
@@ -976,9 +998,9 @@ private struct IgnoredRuleRow: View {
                         .truncationMode(.tail)
 
                     if rule.scope == .forever {
-                        DSBadge("永久忽略", color: DesignSystem.Colors.warning)
+                        DSBadge(L10n.tr("ignored.badge.forever"), color: DesignSystem.Colors.warning)
                     } else if let until = rule.until {
-                        DSBadge(neutral: "至 \(until.formatted(date: .numeric, time: .omitted))", systemImage: "clock")
+                        DSBadge(neutral: L10n.format("ignored.badge.until", L10n.formatShortDate(until)), systemImage: "clock")
                     }
                 }
 
@@ -990,7 +1012,7 @@ private struct IgnoredRuleRow: View {
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textSecondary)
                     Text("·").foregroundStyle(DesignSystem.Colors.textTertiary)
-                    Text("添加于 \(rule.createdAt.formatted(date: .numeric, time: .omitted))")
+                    Text(L10n.format("ignored.added_at", L10n.formatShortDate(rule.createdAt)))
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textTertiary)
                         .monospacedDigit()
@@ -1000,7 +1022,7 @@ private struct IgnoredRuleRow: View {
 
             Spacer(minLength: 8)
 
-            Button("恢复") { onRestore() }
+            Button(L10n.tr("common.restore")) { onRestore() }
                 .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
         }
         .padding(.horizontal, DesignSystem.RowMetrics.horizontalPadding)

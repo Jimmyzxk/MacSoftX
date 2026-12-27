@@ -6,6 +6,7 @@ import SwiftUI
 public struct AllSoftwareView: View {
     @ObservedObject var appState: AppState
     @ObservedObject var inventoryService: InventoryService
+    @ObservedObject private var languageManager = LanguageManager.shared
     let searchText: String
     let categoryFilter: CategoryFilter
     let sortOrder: SortOrder
@@ -70,15 +71,16 @@ public struct AllSoftwareView: View {
                 matchesSearch = true
             } else {
                 let matchesKind: Bool
-                if item.kind == .app && ("应用".localizedCaseInsensitiveContains(q) || "app".localizedCaseInsensitiveContains(q)) {
+                if item.kind == .app && ("应用".localizedCaseInsensitiveContains(q) || "app".localizedCaseInsensitiveContains(q) || L10n.tr("kind.app").localizedCaseInsensitiveContains(q)) {
                     matchesKind = true
-                } else if item.kind == .cli && ("命令行".localizedCaseInsensitiveContains(q) || "cli".localizedCaseInsensitiveContains(q)) {
+                } else if item.kind == .cli && ("命令行".localizedCaseInsensitiveContains(q) || "cli".localizedCaseInsensitiveContains(q) || L10n.tr("kind.cli").localizedCaseInsensitiveContains(q)) {
                     matchesKind = true
                 } else {
                     matchesKind = false
                 }
                 matchesSearch = item.name.localizedCaseInsensitiveContains(q)
                     || item.sourceDisplayName.localizedCaseInsensitiveContains(q)
+                    || item.localizedSourceDisplayName.localizedCaseInsensitiveContains(q)
                     || item.version.localizedCaseInsensitiveContains(q)
                     || matchesKind
                     || (item.path?.localizedCaseInsensitiveContains(q) ?? false)
@@ -156,10 +158,10 @@ public struct AllSoftwareView: View {
                             let apps = filteredItems.filter { $0.kind == .app }
                             let clis = filteredItems.filter { $0.kind == .cli }
                             if !apps.isEmpty {
-                                itemGroup(title: "应用", systemImage: "square.grid.2x2.fill", tint: EcosystemTheme.apps, items: apps)
+                                itemGroup(title: L10n.tr("kind.apps_group"), systemImage: "square.grid.2x2.fill", tint: EcosystemTheme.apps, items: apps)
                             }
                             if !clis.isEmpty {
-                                itemGroup(title: "命令行工具", systemImage: "terminal.fill", tint: EcosystemTheme.homebrew, items: clis)
+                                itemGroup(title: L10n.tr("kind.cli_group"), systemImage: "terminal.fill", tint: EcosystemTheme.homebrew, items: clis)
                             }
                         }
                     }
@@ -183,13 +185,13 @@ public struct AllSoftwareView: View {
         ViewThatFits(in: .horizontal) {
             // 宽屏横排概览卡
             HStack(alignment: .center, spacing: 0) {
-                metric(value: inventoryService.items.count, label: "已安装", tint: DesignSystem.Colors.textPrimary)
+                metric(value: inventoryService.items.count, label: L10n.tr("all.metric.installed"), tint: DesignSystem.Colors.textPrimary)
                 metricDivider(padding: 18)
-                metric(value: inventoryService.appCount, label: "应用", tint: EcosystemTheme.apps)
+                metric(value: inventoryService.appCount, label: L10n.tr("kind.app"), tint: EcosystemTheme.apps)
                 metricDivider(padding: 18)
-                metric(value: inventoryService.cliCount, label: "命令行", tint: EcosystemTheme.homebrew)
+                metric(value: inventoryService.cliCount, label: L10n.tr("kind.cli"), tint: EcosystemTheme.homebrew)
                 metricDivider(padding: 18)
-                metric(value: inventoryService.orphanCount, label: "手动安装", tint: DesignSystem.Colors.warning)
+                metric(value: inventoryService.orphanCount, label: L10n.tr("status.manual_install"), tint: DesignSystem.Colors.warning)
 
                 Spacer(minLength: 16)
 
@@ -205,16 +207,16 @@ public struct AllSoftwareView: View {
             // 窄空间两行布局（打开右侧 Inspector 时自动切换，绝不溢出）
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .center, spacing: 0) {
-                    metric(value: inventoryService.items.count, label: "已安装", tint: DesignSystem.Colors.textPrimary)
+                    metric(value: inventoryService.items.count, label: L10n.tr("all.metric.installed"), tint: DesignSystem.Colors.textPrimary)
                         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                     metricDivider(padding: 10)
-                    metric(value: inventoryService.appCount, label: "应用", tint: EcosystemTheme.apps)
+                    metric(value: inventoryService.appCount, label: L10n.tr("kind.app"), tint: EcosystemTheme.apps)
                         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                     metricDivider(padding: 10)
-                    metric(value: inventoryService.cliCount, label: "命令行", tint: EcosystemTheme.homebrew)
+                    metric(value: inventoryService.cliCount, label: L10n.tr("kind.cli"), tint: EcosystemTheme.homebrew)
                         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                     metricDivider(padding: 10)
-                    metric(value: inventoryService.orphanCount, label: "手动安装", tint: DesignSystem.Colors.warning)
+                    metric(value: inventoryService.orphanCount, label: L10n.tr("status.manual_install"), tint: DesignSystem.Colors.warning)
                         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                 }
 
@@ -233,11 +235,11 @@ public struct AllSoftwareView: View {
         HStack(spacing: 6) {
             if inventoryService.isLoading {
                 ProgressView().controlSize(.mini)
-                Text("正在刷新清单…")
+                Text(L10n.tr("all.refreshing"))
             } else if let date = inventoryService.lastScanDate {
-                Text("覆盖 \(sourceStats.count) 个来源 · 更新于 \(date.formatted(date: .omitted, time: .shortened))")
+                Text(L10n.format("all.sources_updated", sourceStats.count, L10n.formatShortTime(date)))
             } else {
-                Text("覆盖 \(sourceStats.count) 个来源")
+                Text(L10n.format("all.sources_count", sourceStats.count))
             }
         }
         .font(DesignSystem.Typography.meta)
@@ -274,13 +276,13 @@ public struct AllSoftwareView: View {
         HStack(spacing: 8) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
-                    DSFilterChip(title: "全部来源", count: inventoryService.items.count, systemImage: "square.stack.3d.up.fill", isOn: selectedSourceFilter == nil && !onlyShowUnmanaged) {
+                    DSFilterChip(title: L10n.tr("all.filter.all_sources"), count: inventoryService.items.count, systemImage: "square.stack.3d.up.fill", isOn: selectedSourceFilter == nil && !onlyShowUnmanaged) {
                         selectedSourceFilter = nil
                         onlyShowUnmanaged = false
                     }
                     ForEach(sourceStats, id: \.name) { stat in
                         DSFilterChip(
-                            title: stat.name,
+                            title: L10n.sourceDisplayName(sourceId: stat.sourceId, fallback: stat.name),
                             count: stat.count,
                             dotColor: EcosystemTheme.color(for: stat.sourceId),
                             isOn: selectedSourceFilter == stat.name || selectedSourceFilter == stat.sourceId
@@ -307,7 +309,7 @@ public struct AllSoftwareView: View {
                 .frame(width: 0.5, height: 16)
 
             DSFilterChip(
-                title: "仅手动安装",
+                title: L10n.tr("all.filter.manual_only"),
                 count: inventoryService.orphanCount,
                 systemImage: "hand.raised.fill",
                 isOn: onlyShowUnmanaged
@@ -318,7 +320,7 @@ public struct AllSoftwareView: View {
             .layoutPriority(1)
 
             if isFiltered {
-                Text("显示 \(filteredItems.count) / \(inventoryService.items.count)")
+                Text(L10n.format("all.showing_ratio", filteredItems.count, inventoryService.items.count))
                     .font(DesignSystem.Typography.meta)
                     .monospacedDigit()
                     .foregroundStyle(DesignSystem.Colors.textTertiary)
@@ -383,7 +385,7 @@ public struct AllSoftwareView: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(DesignSystem.Colors.warning)
             VStack(alignment: .leading, spacing: 3) {
-                Text("清单不完整：\(inventoryService.lastErrors.count) 个来源读取失败")
+                Text(L10n.format("all.partial_error", inventoryService.lastErrors.count))
                     .font(DesignSystem.Typography.bodyBold)
                     .foregroundStyle(DesignSystem.Colors.textPrimary)
                 Text(summary)
@@ -393,17 +395,17 @@ public struct AllSoftwareView: View {
                     .truncationMode(.tail)
             }
             Spacer(minLength: 8)
-            Button("重试") {
+            Button(L10n.tr("common.retry")) {
                 Task { await inventoryService.refresh() }
             }
             .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
-            Button("暂时隐藏") {
+            Button(L10n.tr("common.dismiss_banner")) {
                 errorBannerHidden = true
             }
             .buttonStyle(.borderless)
             .font(DesignSystem.Typography.meta)
             .foregroundStyle(DesignSystem.Colors.textSecondary)
-            .help("仅隐藏提示，错误记录仍保留，底部状态栏会继续提示")
+            .help(L10n.tr("all.partial_error.help"))
         }
         .padding(14)
         .dsTintedCard(DesignSystem.Colors.warning)
@@ -415,10 +417,10 @@ public struct AllSoftwareView: View {
         VStack(spacing: 14) {
             ProgressView()
                 .controlSize(.regular)
-            Text("正在盘点本机软件…")
+            Text(L10n.tr("all.loading.title"))
                 .font(DesignSystem.Typography.bodyMedium)
                 .foregroundStyle(DesignSystem.Colors.textPrimary)
-            Text("会依次读取 /Applications、Homebrew、npm、pip 等来源")
+            Text(L10n.tr("all.loading.subtitle"))
                 .font(DesignSystem.Typography.meta)
                 .foregroundStyle(DesignSystem.Colors.textSecondary)
         }
@@ -428,13 +430,13 @@ public struct AllSoftwareView: View {
     private var loadFailedState: some View {
         DSEmptyStateView(
             style: .error(systemImage: "exclamationmark.triangle.fill"),
-            title: "软件清单读取失败",
-            subtitle: "部分软件源执行失败，请检查网络或权限设置后重试"
+            title: L10n.tr("all.failed.title"),
+            subtitle: L10n.tr("all.failed.subtitle")
         ) {
             Button {
                 Task { await inventoryService.refresh() }
             } label: {
-                Label("重新盘点", systemImage: "arrow.clockwise")
+                Label(L10n.tr("all.rescan_inventory"), systemImage: "arrow.clockwise")
             }
             .buttonStyle(DSCapsuleButtonStyle(kind: .prominent, compact: false))
             .padding(.top, DesignSystem.Spacing.xs)
@@ -444,13 +446,13 @@ public struct AllSoftwareView: View {
     private var emptyState: some View {
         DSEmptyStateView(
             style: .neutral(systemImage: "shippingbox"),
-            title: "未检测到已安装的软件",
-            subtitle: "重新检查本地应用与命令行工具"
+            title: L10n.tr("all.empty.title"),
+            subtitle: L10n.tr("all.empty.subtitle")
         ) {
             Button {
                 Task { await inventoryService.refresh() }
             } label: {
-                Label("立即盘点", systemImage: "arrow.clockwise")
+                Label(L10n.tr("all.scan_now_inventory"), systemImage: "arrow.clockwise")
             }
             .buttonStyle(DSCapsuleButtonStyle(kind: .prominent, compact: false))
             .padding(.top, DesignSystem.Spacing.xs)
@@ -460,11 +462,11 @@ public struct AllSoftwareView: View {
     private var searchEmptyState: some View {
         DSEmptyStateView(
             style: .neutral(systemImage: "magnifyingglass"),
-            title: "没有匹配的软件",
-            subtitle: (selectedSourceFilter != nil || onlyShowUnmanaged) ? "当前启用了筛选条件，可一键重置" : "换个关键词试试"
+            title: L10n.tr("all.filtered_empty.title"),
+            subtitle: (selectedSourceFilter != nil || onlyShowUnmanaged) ? L10n.tr("all.filtered_empty.filtered") : L10n.tr("all.filtered_empty.keyword")
         ) {
             if selectedSourceFilter != nil || onlyShowUnmanaged {
-                Button("重置筛选") {
+                Button(L10n.tr("common.reset_filters")) {
                     selectedSourceFilter = nil
                     onlyShowUnmanaged = false
                 }

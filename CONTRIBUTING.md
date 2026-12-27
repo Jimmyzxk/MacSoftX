@@ -19,7 +19,7 @@
 swift build                              # 调试构建
 swift build -Xswiftc -warnings-as-errors # 零警告校验（CI 用）
 swift build -c release                   # 发布构建
-swift test                               # 189 个单元测试
+swift test                               # 194 个单元测试（含多语言键与占位符校验）
 ```
 
 打包成可分发的 `.app`：
@@ -81,7 +81,7 @@ public protocol UpdateProvider: Sendable {
 
 - 遵循现有代码的命名与注释密度（中文注释，说明**为什么**而非**做了什么**）
 - 设计 token 统一走 `DesignSystem`，不要自造颜色/圆角/间距
-- 面向用户的文案用中文，不外泄技术黑话（技术细节放 `debugDescription`）
+- 面向用户的文案统一通过 `L10n.tr(...)` / `L10n.format(...)` 读取，并同步维护 `Sources/upmac/Resources/zh-Hans.lproj/Localizable.strings` 与 `en.lproj/Localizable.strings`（`LocalizationTests` 强制校验键集合、非空与占位符一致）；日期/时间展示统一走 `L10n.formatShortTime` / `L10n.formatShortDate`，不外泄技术黑话（技术细节放 `debugDescription`）
 
 ## 提交 Pull Request
 

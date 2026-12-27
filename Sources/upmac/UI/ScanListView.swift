@@ -7,6 +7,7 @@ import SwiftUI
 /// 本次已处理的项沉到最后并保留结果（成功是绿色，交给应用自更新是中性紫色，绝不混同）。
 public struct ScanListView: View {
     @ObservedObject var appState: AppState
+    @ObservedObject private var languageManager = LanguageManager.shared
     private let inventoryService: InventoryService?
     let searchText: String
     let categoryFilter: CategoryFilter
@@ -48,8 +49,8 @@ public struct ScanListView: View {
             }
             guard !q.isEmpty else { return true }
             let matchesKind = isAppKind
-                ? ("应用".localizedCaseInsensitiveContains(q) || "app".localizedCaseInsensitiveContains(q))
-                : ("命令行".localizedCaseInsensitiveContains(q) || "cli".localizedCaseInsensitiveContains(q))
+                ? ("应用".localizedCaseInsensitiveContains(q) || "app".localizedCaseInsensitiveContains(q) || L10n.tr("kind.app").localizedCaseInsensitiveContains(q))
+                : ("命令行".localizedCaseInsensitiveContains(q) || "cli".localizedCaseInsensitiveContains(q) || L10n.tr("kind.cli").localizedCaseInsensitiveContains(q))
             return item.name.localizedCaseInsensitiveContains(q) ||
                 item.providerId.localizedCaseInsensitiveContains(q) ||
                 EcosystemTheme.displayName(for: item.providerId).localizedCaseInsensitiveContains(q) ||
@@ -149,13 +150,13 @@ public struct ScanListView: View {
                                 .frame(height: 260)
                         } else {
                             if !directGroup.isEmpty {
-                                itemGroup(title: "可一键更新", systemImage: "bolt.fill", tint: DesignSystem.Colors.accent, items: directGroup)
+                                itemGroup(title: L10n.tr("scan.group.direct"), systemImage: "bolt.fill", tint: DesignSystem.Colors.accent, items: directGroup)
                             }
                             if !attentionGroup.isEmpty {
-                                itemGroup(title: "需要你来处理", systemImage: "hand.raised.fill", tint: DesignSystem.Colors.warning, items: attentionGroup)
+                                itemGroup(title: L10n.tr("scan.group.attention"), systemImage: "hand.raised.fill", tint: DesignSystem.Colors.warning, items: attentionGroup)
                             }
                             if !completedGroup.isEmpty {
-                                itemGroup(title: "本次已处理", systemImage: "checkmark.circle.fill", tint: DesignSystem.Colors.textTertiary, items: completedGroup)
+                                itemGroup(title: L10n.tr("scan.group.completed"), systemImage: "checkmark.circle.fill", tint: DesignSystem.Colors.textTertiary, items: completedGroup)
                             }
                         }
                     }
@@ -164,22 +165,22 @@ public struct ScanListView: View {
                 }
             }
         }
-        .alert("安装 mas 命令行工具", isPresented: $masInstaller.showConfirmDialog) {
-            Button("开始安装") {
+        .alert(L10n.tr("settings.mas.alert.title"), isPresented: $masInstaller.showConfirmDialog) {
+            Button(L10n.tr("settings.mas.alert.start")) {
                 Task { await masInstaller.runInstall(appState: appState) }
             }
-            Button("取消", role: .cancel) {}
+            Button(L10n.tr("common.cancel"), role: .cancel) {}
         } message: {
-            Text("将通过 Homebrew 执行安装：\nbrew install mas\n\n安装完成后，Mac App Store 来源将自动接入更新扫描。")
+            Text(L10n.tr("settings.mas.alert.message"))
         }
-        .alert("mas 安装提示", isPresented: Binding(
+        .alert(L10n.tr("settings.mas.alert.status_title"), isPresented: Binding(
             get: { masInstaller.errorMessage != nil || masInstaller.successMessage != nil },
             set: { _ in
                 masInstaller.errorMessage = nil
                 masInstaller.successMessage = nil
             }
         )) {
-            Button("好") {}
+            Button(L10n.tr("common.ok")) {}
         } message: {
             if let err = masInstaller.errorMessage {
                 Text(err)
@@ -303,10 +304,10 @@ public struct ScanListView: View {
             HStack(spacing: 7) {
                 if appState.isUpdatingAll {
                     ProgressView().controlSize(.small).tint(.white)
-                    Text("正在更新…")
+                    Text(L10n.tr("scan.updating"))
                 } else {
                     Image(systemName: "arrow.down.circle.fill")
-                    Text("全部更新")
+                    Text(L10n.tr("common.update_all"))
                     if updatableCount > 0 {
                         Text("\(updatableCount)")
                             .monospacedDigit()
@@ -319,7 +320,7 @@ public struct ScanListView: View {
         }
         .buttonStyle(DSCapsuleButtonStyle(kind: .prominent, compact: false))
         .disabled(appState.isUpdatingAll || updatableCount == 0)
-        .help("按顺序逐项更新可直接处理的软件；需管理员、需登录、系统组件和需在应用内更新的项目会被跳过")
+        .help(L10n.tr("scan.update_all.help"))
     }
 
     private func batchActionColumn(alignment: HorizontalAlignment) -> some View {
@@ -336,9 +337,9 @@ public struct ScanListView: View {
 
     private var batchFootnote: String {
         let skipped = appState.pendingItems.count - updatableCount
-        if updatableCount == 0 && skipped > 0 { return "剩余项目都需要在应用内或终端中处理" }
-        if skipped > 0 { return "另有 \(skipped) 项需要你手动处理，不会被批量更新" }
-        return "逐项执行，失败的项目可单独重试"
+        if updatableCount == 0 && skipped > 0 { return L10n.tr("scan.hero.manual_only") }
+        if skipped > 0 { return L10n.format("scan.hero.extra_manual", skipped) }
+        return L10n.tr("scan.hero.serial_note")
     }
 
     private var pendingSummaryHeader: some View {
@@ -350,7 +351,7 @@ public struct ScanListView: View {
                 .foregroundStyle(remaining > 0 ? DesignSystem.Colors.textPrimary : DesignSystem.Colors.textSecondary)
                 .contentTransition(.numericText())
             VStack(alignment: .leading, spacing: 2) {
-                Text(remaining > 0 ? "项更新可用" : "项待处理")
+                Text(remaining > 0 ? L10n.tr("scan.hero.unit.updates") : L10n.tr("scan.hero.unit.pending"))
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(DesignSystem.Colors.textPrimary)
                 Text(summaryDetail)
@@ -387,13 +388,13 @@ public struct ScanListView: View {
         if remaining == 0 {
             // 本次列表全部处理完毕；不等于「全部最新」，所以只陈述事实
             let done = completedGroup.count
-            return done > 0 ? "本次列出的 \(done) 项均已处理" : "当前列表没有需要处理的项目"
+            return done > 0 ? L10n.format("scan.hero.done_summary", done) : L10n.tr("scan.hero.none_pending")
         }
         let attention = appState.pendingItems.count - updatableCount
         if attention > 0 {
-            return "\(updatableCount) 项可一键完成 · \(attention) 项需手动处理"
+            return L10n.format("scan.hero.mixed_summary", updatableCount, attention)
         }
-        return "全部可以一键完成"
+        return L10n.tr("scan.hero.all_direct")
     }
 
     private func batchProgressSummary(_ prog: (current: Int, total: Int, currentItemName: String)) -> some View {
@@ -413,10 +414,10 @@ public struct ScanListView: View {
             .frame(width: 58, height: 58)
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("正在更新 \(prog.currentItemName)")
+                Text(L10n.format("scan.progress.current", prog.currentItemName))
                     .font(.system(size: 15, weight: .semibold))
                     .lineLimit(1)
-                Text("第 \(prog.current) 项，共 \(prog.total) 项 · 每项完成后会在下方列表实时标记结果")
+                Text(L10n.format("scan.progress.detail", prog.current, prog.total))
                     .font(DesignSystem.Typography.meta)
                     .foregroundStyle(DesignSystem.Colors.textSecondary)
                     .monospacedDigit()
@@ -450,7 +451,7 @@ public struct ScanListView: View {
                 .padding(.top, 1)
 
             VStack(alignment: .leading, spacing: 5) {
-                Text("\(visibleErrors.count) 个来源未完成扫描，下面的列表可能不完整")
+                Text(L10n.format("scan.error_banner", visibleErrors.count))
                     .font(DesignSystem.Typography.bodyBold)
                     .foregroundStyle(DesignSystem.Colors.textPrimary)
                 ForEach(visibleErrors, id: \.providerId) { error in
@@ -470,14 +471,14 @@ public struct ScanListView: View {
             Spacer(minLength: 8)
 
             VStack(alignment: .trailing, spacing: 6) {
-                Button("重新扫描") {
+                Button(L10n.tr("common.rescan")) {
                     Task { await appState.reloadAll() }
                 }
                 .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
                 .disabled(appState.isLoading)
 
                 // 只收起横幅，不清空 lastErrors：「已是最新」等结论仍按真实错误判断
-                Button("暂时隐藏") {
+                Button(L10n.tr("common.dismiss_banner")) {
                     appState.errorBannerDismissed = true
                 }
                 .buttonStyle(.plain)
@@ -492,34 +493,36 @@ public struct ScanListView: View {
     static func friendlyErrorMessage(providerId: String, raw: String) -> String {
         let name = EcosystemTheme.displayName(for: providerId)
 
-        // ProviderError 的 errorDescription 已是面向用户的中文文案，只补来源名
-        for known in ["抓取失败", "解析失败", "工具执行失败", "不支持此命令", "超时", "解析返回结果失败", "未找到", "管理员权限", "登录凭据"] where raw.contains(known) {
-            return "\(name)：\(raw)"
+        let sep = L10n.currentCode == "zh-Hans" ? "：" : ": "
+        // ProviderError 的 errorDescription 已是面向用户的本地化文案，只补来源名
+        for known in ["抓取失败", "解析失败", "工具执行失败", "不支持此命令", "超时", "解析返回结果失败", "未找到", "管理员权限", "登录凭据", "fetch failed", "parse failed", "Command failed", "does not support", "Timed out", "Failed to parse", "not found", "Administrator privileges", "Sign-in credentials"] where raw.contains(known) {
+            return "\(name)\(sep)\(raw)"
         }
 
         let lower = raw.lowercased()
         if lower.contains("timed out") || lower.contains("timeout") || lower.contains("timedout") {
-            return "\(name) 扫描超时（网络较慢），下次扫描将重试"
+            return L10n.format("scan.error.timeout", name)
         }
         if lower.contains("parsing failed") {
-            return "\(name) 返回的数据格式无法解析，该工具版本可能已变化"
+            return L10n.format("scan.error.parse", name)
         }
         if lower.contains("not found") || lower.contains("no such file") {
-            return "\(name) 未安装或路径不可用，请先安装后重试"
+            return L10n.format("scan.error.missing", name)
         }
         if lower.contains("network") || lower.contains("offline") || lower.contains("unreachable") {
-            return "\(name) 网络不可用，请检查连接后重试"
+            return L10n.format("scan.error.network", name)
         }
         if lower.contains("permission denied") || lower.contains("operation not permitted") {
-            return "\(name) 无权访问所需资源，请在「系统设置 - 隐私与安全性」中授权"
+            return L10n.format("scan.error.permission", name)
         }
-        return "\(name) 扫描失败，详情请查看终端模式（--scan）输出"
+        return L10n.format("scan.error.generic", name)
     }
 
     private var scanningStrip: some View {
         HStack(spacing: 8) {
             ProgressView().controlSize(.small)
-            Text("仍在检查：\(appState.scanningProviders.sorted().map { EcosystemTheme.displayName(for: $0) }.joined(separator: "、"))")
+            let listSep = L10n.currentCode == "zh-Hans" ? "、" : ", "
+            Text(L10n.format("scan.still_checking", appState.scanningProviders.sorted().map { EcosystemTheme.displayName(for: $0) }.joined(separator: listSep)))
                 .font(DesignSystem.Typography.meta)
                 .foregroundStyle(DesignSystem.Colors.textSecondary)
                 .lineLimit(1)
@@ -539,9 +542,9 @@ public struct ScanListView: View {
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(EcosystemTheme.appStore))
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(detectedMasAppsCount > 0 ? "发现 \(detectedMasAppsCount) 个 App Store 应用" : "接入 App Store 更新")
+                Text(detectedMasAppsCount > 0 ? L10n.format("scan.mas.banner.found", detectedMasAppsCount) : L10n.tr("scan.mas.banner.enable"))
                     .font(DesignSystem.Typography.bodyBold)
-                Text("安装 mas 命令行工具后，App Store 应用的更新也会出现在这里")
+                Text(L10n.tr("scan.mas.banner.subtitle"))
                     .font(DesignSystem.Typography.meta)
                     .foregroundStyle(DesignSystem.Colors.textSecondary)
                     .lineLimit(1)
@@ -557,10 +560,10 @@ public struct ScanListView: View {
                 if masInstaller.isInstalling {
                     HStack(spacing: 4) {
                         ProgressView().controlSize(.mini).tint(.white)
-                        Text("安装中…")
+                        Text(L10n.tr("common.installing"))
                     }
                 } else {
-                    Text("安装 mas")
+                    Text(L10n.tr("scan.mas.install_button"))
                 }
             }
             .buttonStyle(DSCapsuleButtonStyle(kind: .prominent))
@@ -576,8 +579,8 @@ public struct ScanListView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("关闭提示")
-            .accessibilityLabel("关闭提示")
+            .help(L10n.tr("common.dismiss_tip"))
+            .accessibilityLabel(L10n.tr("common.dismiss_tip"))
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
@@ -593,7 +596,7 @@ public struct ScanListView: View {
                 Circle().fill(Color.accentColor.opacity(0.08)).frame(width: 84, height: 84)
                 ProgressView().controlSize(.large)
             }
-            Text("正在检查 \(appState.providers.count) 个来源的更新")
+            Text(L10n.format("scan.checking_sources", appState.providers.count))
                 .font(.system(size: 15, weight: .semibold))
             HStack(spacing: 8) {
                 ForEach(appState.providers.map(\.id), id: \.self) { id in
@@ -624,8 +627,8 @@ public struct ScanListView: View {
     private var upToDateState: some View {
         DSEmptyStateView(
             style: .success(systemImage: "checkmark.seal.fill"),
-            title: "一切都是最新的",
-            subtitle: "已检查全部 \(appState.providers.count) 个来源" + (appState.lastScanDate.map { " · 上次扫描 \($0.formatted(date: .omitted, time: .shortened))" } ?? "")
+            title: L10n.tr("scan.latest.title"),
+            subtitle: appState.lastScanDate.map { L10n.format("scan.latest.subtitle_time", appState.providers.count, L10n.formatShortTime($0)) } ?? L10n.format("scan.latest.subtitle", appState.providers.count)
         )
         .scaleEffect(hasAppeared ? 1.0 : (reduceMotion ? 1.0 : 0.94))
         .opacity(hasAppeared ? 1.0 : 0.0)
@@ -641,13 +644,13 @@ public struct ScanListView: View {
     private var notScannedState: some View {
         DSEmptyStateView(
             style: .neutral(systemImage: "arrow.triangle.2.circlepath"),
-            title: "尚未完成扫描",
-            subtitle: "检查 Homebrew、App Store、npm 等来源中可更新的软件"
+            title: L10n.tr("scan.idle.title"),
+            subtitle: L10n.tr("scan.idle.subtitle")
         ) {
             Button {
                 Task { await appState.reloadAll() }
             } label: {
-                Label("开始扫描", systemImage: "arrow.clockwise")
+                Label(L10n.tr("common.start_scan"), systemImage: "arrow.clockwise")
             }
             .buttonStyle(DSCapsuleButtonStyle(kind: .prominent, compact: false))
             .disabled(appState.isLoading)
@@ -658,13 +661,13 @@ public struct ScanListView: View {
     private var allSourcesFailedState: some View {
         DSEmptyStateView(
             style: .warning(systemImage: "exclamationmark.triangle.fill"),
-            title: "本次扫描未完成",
-            subtitle: "\(appState.lastErrors.count) 个来源获取失败，无法确认是否有可用更新。请检查网络连接或对应工具是否正常。"
+            title: L10n.tr("scan.failed.title"),
+            subtitle: L10n.format("scan.failed.subtitle", appState.lastErrors.count)
         ) {
             Button {
                 Task { await appState.reloadAll() }
             } label: {
-                Label("重新扫描", systemImage: "arrow.clockwise")
+                Label(L10n.tr("common.rescan"), systemImage: "arrow.clockwise")
             }
             .buttonStyle(DSCapsuleButtonStyle(kind: .secondary, compact: false))
             .disabled(appState.isLoading)
@@ -675,8 +678,8 @@ public struct ScanListView: View {
     private var searchEmptyState: some View {
         DSEmptyStateView(
             style: .neutral(systemImage: "magnifyingglass"),
-            title: "没有匹配的待更新软件",
-            subtitle: "换个关键词，或在筛选菜单中切换类别"
+            title: L10n.tr("scan.filtered_empty.title"),
+            subtitle: L10n.tr("scan.filtered_empty.subtitle")
         )
     }
 }
@@ -708,7 +711,7 @@ struct CommandChip: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(copied ? "已复制" : "复制命令")
+        .help(copied ? L10n.tr("common.copied") : L10n.tr("common.copy_command"))
         .fixedSize()
     }
 }

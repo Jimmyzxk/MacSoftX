@@ -19,8 +19,8 @@ public enum CaskInstallMode: String, CaseIterable, Identifiable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .adopt: return "原地接管"
-        case .force: return "覆盖安装"
+        case .adopt: return L10n.tr("cask.mode.adopt")
+        case .force: return L10n.tr("cask.mode.force")
         }
     }
 
@@ -31,9 +31,9 @@ public enum CaskInstallMode: String, CaseIterable, Identifiable, Sendable {
     public var detail: String {
         switch self {
         case .adopt:
-            return "保留现有应用文件并建立 Homebrew 管理记录，无需重新下载；仅当本地版本与 Cask 一致时可用。"
+            return L10n.tr("cask.mode.adopt.desc")
         case .force:
-            return "先退出应用，再通过 Homebrew 重新下载安装最新版本，并交由 Homebrew 接管后续升级。"
+            return L10n.tr("cask.mode.force.desc")
         }
     }
 
@@ -89,10 +89,10 @@ public enum CaskInstaller {
         runner: CommandRunner? = nil
     ) async throws -> UpdateResult {
         guard !token.isEmpty else {
-            return UpdateResult(ok: false, newVersion: nil, message: "缺少 cask token")
+            return UpdateResult(ok: false, newVersion: nil, message: L10n.tr("cask.error.missing_token"))
         }
         guard isValidToken(token) else {
-            return UpdateResult(ok: false, newVersion: nil, message: "cask token 格式不合法，已拒绝执行")
+            return UpdateResult(ok: false, newVersion: nil, message: L10n.tr("cask.error.invalid_token"))
         }
 
         let exec: CommandRunner = runner ?? { exe, args, timeout in
@@ -115,7 +115,7 @@ public enum CaskInstaller {
                 return UpdateResult(
                     ok: false,
                     newVersion: nil,
-                    message: "操作超时（已等待 \(Int(caskTimeout / 60)) 分钟）。该应用的安装程序可能需要手动交互，请改为从官网或应用内处理。"
+                    message: L10n.format("cask.error.timeout", Int(caskTimeout / 60))
                 )
             default:
                 return .commandFailure(error.localizedDescription)
@@ -126,8 +126,8 @@ public enum CaskInstaller {
 
         if result.exitCode == 0 {
             let msg = mode == .adopt
-                ? "已原地接管，后续可通过 Homebrew 统一更新"
-                : "已通过 Homebrew 更新并接管后续管理"
+                ? L10n.tr("cask.ok.adopt")
+                : L10n.tr("cask.ok.force")
             return UpdateResult(ok: true, newVersion: nil, message: msg)
         }
 
@@ -156,13 +156,13 @@ public enum CaskInstaller {
 
     static func mapFailure(token: String, mode: CaskInstallMode, exitCode: Int32, errorText: String) -> UpdateResult {
         let lower = errorText.lowercased()
-        let concise = cleanErrorSummary(errorText) ?? "brew 返回退出码 \(exitCode)"
+        let concise = cleanErrorSummary(errorText) ?? L10n.format("cask.error.exit_code", exitCode)
 
         if lower.contains("untrusted tap") {
             return UpdateResult(
                 ok: false,
                 newVersion: nil,
-                message: "来源 tap 未受信任，请先在终端运行 brew trust 后重试。",
+                message: L10n.tr("cask.error.untrusted_tap"),
                 debugDescription: errorText
             )
         }
@@ -172,7 +172,7 @@ public enum CaskInstaller {
                 return UpdateResult(
                     ok: true,
                     newVersion: nil,
-                    message: "\(token) 已被 Homebrew 管理，刷新清单即可同步状态",
+                    message: L10n.format("cask.error.already_managed", token),
                     debugDescription: errorText
                 )
             }
@@ -191,7 +191,7 @@ public enum CaskInstaller {
                 return UpdateResult(
                     ok: false,
                     newVersion: nil,
-                    message: "\(token) 本地应用与 Homebrew Cask 版本或文件不一致，无法原地接管。请切换为「覆盖安装（--force）」重试。",
+                    message: L10n.format("cask.error.mismatch", token),
                     debugDescription: errorText
                 )
             }
@@ -205,7 +205,7 @@ public enum CaskInstaller {
             return UpdateResult(
                 ok: false,
                 newVersion: nil,
-                message: "\(token) 需要管理员密码，请在终端执行：\(mode.commandDescription(token: token))",
+                message: L10n.format("cask.error.sudo", token, mode.commandDescription(token: token)),
                 debugDescription: errorText
             )
         }
@@ -218,7 +218,7 @@ public enum CaskInstaller {
             return UpdateResult(
                 ok: false,
                 newVersion: nil,
-                message: "\(token) 接管未完成（可能需要关闭应用或手动确认）：\(concise)",
+                message: L10n.format("cask.error.incomplete", token, concise),
                 debugDescription: errorText
             )
         }
@@ -236,7 +236,7 @@ public enum CaskInstaller {
             return UpdateResult(
                 ok: false,
                 newVersion: nil,
-                message: "\(token) 下载失败（网络问题）：\(concise)",
+                message: L10n.format("cask.error.network", token, concise),
                 debugDescription: errorText
             )
         }
@@ -245,7 +245,7 @@ public enum CaskInstaller {
         return UpdateResult(
             ok: false,
             newVersion: nil,
-            message: "\(token) 接管失败：\(concise)",
+            message: L10n.format("cask.error.failed", token, concise),
             debugDescription: errorText
         )
     }

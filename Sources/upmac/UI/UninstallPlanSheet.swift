@@ -6,6 +6,7 @@ public struct UninstallPlanSheet: View {
     let item: InventoryItem
     let onCompleted: () -> Void
 
+    @ObservedObject private var languageManager = LanguageManager.shared
     @Environment(\.dismiss) private var dismiss
     @State private var plan: UninstallPlan? = nil
     @State private var isGenerating: Bool = true
@@ -23,7 +24,7 @@ public struct UninstallPlanSheet: View {
         VStack(spacing: 0) {
             // 顶栏
             HStack {
-                Text(executionResult == nil ? "清理计划" : "卸载结果")
+                Text(executionResult == nil ? L10n.tr("uninstall.sheet.plan_title") : L10n.tr("uninstall.sheet.result_title"))
                     .font(DesignSystem.Typography.headline)
                     .foregroundStyle(DesignSystem.Colors.textPrimary)
 
@@ -40,7 +41,7 @@ public struct UninstallPlanSheet: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(isExecuting)
-                .accessibilityLabel("关闭")
+                .accessibilityLabel(L10n.tr("common.close"))
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 14)
@@ -52,7 +53,7 @@ public struct UninstallPlanSheet: View {
                 VStack(spacing: 12) {
                     ProgressView()
                         .controlSize(.regular)
-                    Text("正在扫描散落残留文件…")
+                    Text(L10n.tr("uninstall.sheet.scanning"))
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textSecondary)
                 }
@@ -66,7 +67,7 @@ public struct UninstallPlanSheet: View {
                     planContentView(currentPlan)
                 }
             } else {
-                Text("无法生成清理计划")
+                Text(L10n.tr("uninstall.sheet.failed_plan"))
                     .font(DesignSystem.Typography.meta)
                     .foregroundStyle(DesignSystem.Colors.textSecondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -81,18 +82,18 @@ public struct UninstallPlanSheet: View {
             self.plan = generated
             self.isGenerating = false
         }
-        .alert(isManagedItem ? "确认卸载？" : "确认移入废纸篓？", isPresented: $showConfirmAlert) {
-            Button(isManagedItem ? "卸载" : "移入废纸篓", role: .destructive) {
+        .alert(isManagedItem ? L10n.tr("uninstall.alert.title.managed") : L10n.tr("uninstall.alert.title.trash"), isPresented: $showConfirmAlert) {
+            Button(isManagedItem ? L10n.tr("common.uninstall") : L10n.tr("common.move_to_trash"), role: .destructive) {
                 performUninstall()
             }
-            Button("取消", role: .cancel) {}
+            Button(L10n.tr("common.cancel"), role: .cancel) {}
         } message: {
             if isManagedItem {
-                Text("软件将由包管理器卸载，能否恢复取决于包管理器。只有勾选的散落文件会移入废纸篓。")
+                Text(L10n.tr("uninstall.alert.msg.managed"))
             } else if let p = plan {
-                Text("将把已选的 \(p.selectedFilesCount) 项文件（共 \(p.formattedTotalSelectedSize)）移入废纸篓。\n您可以随时在 macOS 废纸篓中还原。")
+                Text(L10n.format("uninstall.alert.msg.trash", p.selectedFilesCount, p.formattedTotalSelectedSize))
             } else {
-                Text("确认继续？")
+                Text(L10n.tr("uninstall.alert.confirm_q"))
             }
         }
     }
@@ -134,7 +135,7 @@ public struct UninstallPlanSheet: View {
                             .fill(EcosystemTheme.color(for: item.sourceId))
                             .frame(width: DesignSystem.Spacing.dotSize, height: DesignSystem.Spacing.dotSize)
 
-                        Text(item.sourceDisplayName)
+                        Text(item.localizedSourceDisplayName)
                             .font(DesignSystem.Typography.meta)
                             .foregroundStyle(DesignSystem.Colors.textSecondary)
                             .lineLimit(1)
@@ -168,7 +169,7 @@ public struct UninstallPlanSheet: View {
                     Image(systemName: "terminal.fill")
                         .foregroundStyle(DesignSystem.Colors.accent)
                         .font(DesignSystem.Typography.meta)
-                    Text("将执行 \(plan.method.displayCommand)")
+                    Text(L10n.format("uninstall.sheet.will_run", plan.method.displayCommand))
                         .font(DesignSystem.Typography.version)
                         .foregroundStyle(DesignSystem.Colors.textPrimary)
                         .lineLimit(1)
@@ -181,7 +182,7 @@ public struct UninstallPlanSheet: View {
                     Image(systemName: "trash.fill")
                         .foregroundStyle(DesignSystem.Colors.warning)
                         .font(DesignSystem.Typography.meta)
-                    Text("文件清理：选定文件将安全移入废纸篓（非硬删除，可随时放回）")
+                    Text(L10n.tr("uninstall.sheet.trash_note"))
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textSecondary)
                     Spacer()
@@ -198,7 +199,7 @@ public struct UninstallPlanSheet: View {
             if !plan.hasScatteredFiles {
                 DSEmptyStateView(
                     style: .success(systemImage: "checkmark"),
-                    title: "未发现散落文件，仅移除应用本体",
+                    title: L10n.tr("uninstall.sheet.no_scattered"),
                     subtitle: plan.appPath
                 )
             } else {
@@ -209,7 +210,7 @@ public struct UninstallPlanSheet: View {
                             if !catFiles.isEmpty {
                                 VStack(alignment: .leading, spacing: 6) {
                                     HStack(spacing: 6) {
-                                        Text(category.rawValue)
+                                        Text(category.displayName)
                                             .font(DesignSystem.Typography.meta.weight(.semibold))
                                             .foregroundStyle(DesignSystem.Colors.textSecondary)
                                         Text("\(catFiles.filter(\.isSelected).count)/\(catFiles.count)")
@@ -247,19 +248,19 @@ public struct UninstallPlanSheet: View {
             // 底部操作确认栏
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("已选 \(plan.selectedFilesCount) 项 · 共 \(plan.formattedTotalSelectedSize)")
+                    Text(L10n.format("cleanup.selected_summary", plan.selectedFilesCount, plan.formattedTotalSelectedSize))
                         .font(DesignSystem.Typography.bodyBold)
                         .monospacedDigit()
                         .foregroundStyle(DesignSystem.Colors.textPrimary)
 
-                    Text(isManagedItem ? "软件由包管理器卸载，散落文件移入废纸篓" : "所选文件将移入废纸篓")
+                    Text(isManagedItem ? L10n.tr("uninstall.sheet.footer.managed") : L10n.tr("uninstall.sheet.footer.trash"))
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textTertiary)
                 }
 
                 Spacer()
 
-                Button("取消") {
+                Button(L10n.tr("common.cancel")) {
                     dismiss()
                 }
                 .buttonStyle(DSCapsuleButtonStyle(kind: .secondary, compact: false))
@@ -272,7 +273,7 @@ public struct UninstallPlanSheet: View {
                         ProgressView()
                             .controlSize(.small)
                     } else {
-                        Text(isManagedItem ? "确认卸载" : "移入废纸篓")
+                        Text(isManagedItem ? L10n.tr("uninstall.sheet.confirm_uninstall") : L10n.tr("common.move_to_trash"))
                     }
                 }
                 .buttonStyle(.borderedProminent)
@@ -351,10 +352,10 @@ public struct UninstallPlanSheet: View {
     private func appleProtectedView(_ plan: UninstallPlan) -> some View {
         DSEmptyStateView(
             style: .error(systemImage: "lock.shield.fill"),
-            title: plan.isAppleProtected ? "受系统保护的核心应用" : "暂不支持自动卸载",
-            subtitle: plan.warningMessage ?? "Apple 系统应用禁止卸载"
+            title: plan.isAppleProtected ? L10n.tr("uninstall.sheet.protected_title") : L10n.tr("uninstall.sheet.unsupported_title"),
+            subtitle: plan.warningMessage ?? L10n.tr("uninstall.sheet.apple_default")
         ) {
-            Button("关闭") {
+            Button(L10n.tr("common.close")) {
                 dismiss()
             }
             .buttonStyle(.borderedProminent)
@@ -368,17 +369,17 @@ public struct UninstallPlanSheet: View {
     private func resultView(_ result: UninstallResult) -> some View {
         DSEmptyStateView(
             style: result.isSuccess ? .success(systemImage: "checkmark") : .warning(systemImage: "exclamationmark.triangle.fill"),
-            title: result.isSuccess ? "卸载完成" : "卸载未完全成功",
+            title: result.isSuccess ? L10n.tr("uninstall.sheet.result_ok") : L10n.tr("uninstall.sheet.result_partial"),
             subtitle: result.message
         ) {
             VStack(spacing: DesignSystem.Spacing.m) {
                 if result.totalFreedBytes > 0 {
-                    DSBadge("已移入废纸篓，共 \(result.formattedFreedSize)", color: DesignSystem.Colors.accent)
+                    DSBadge(L10n.format("uninstall.sheet.trashed_badge", result.formattedFreedSize), color: DesignSystem.Colors.accent)
                 }
 
                 if !result.failedPaths.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("未能移入废纸篓的文件：")
+                        Text(L10n.tr("uninstall.sheet.failed_files"))
                             .font(DesignSystem.Typography.meta.weight(.semibold))
                             .foregroundStyle(DesignSystem.Colors.warning)
 
@@ -402,7 +403,7 @@ public struct UninstallPlanSheet: View {
                     )
                 }
 
-                Button("完成") {
+                Button(L10n.tr("common.done")) {
                     dismiss()
                     onCompleted()
                 }

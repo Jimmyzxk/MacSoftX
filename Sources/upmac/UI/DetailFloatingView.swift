@@ -5,6 +5,7 @@ import AppKit
 /// 此窗口复用同一份 SoftwareInspectorView 内容，保证两处呈现与状态诚实性一致。
 public struct DetailFloatingView: View {
     @ObservedObject public var appState: AppState
+    @ObservedObject private var languageManager = LanguageManager.shared
 
     public init(appState: AppState) {
         self.appState = appState
@@ -17,8 +18,8 @@ public struct DetailFloatingView: View {
             } else {
                 DSEmptyStateView(
                     style: .neutral(systemImage: "sidebar.right"),
-                    title: "未选择软件",
-                    subtitle: "在主窗口列表中点击任意软件，即可在右侧查看版本、命令与路径"
+                    title: L10n.tr("detail.empty.title"),
+                    subtitle: L10n.tr("detail.empty.subtitle")
                 ) {
                     EmptyView()
                 }
@@ -33,7 +34,7 @@ public struct DetailFloatingView: View {
 
     private func recenter() {
         DispatchQueue.main.async {
-            if let window = NSApp.windows.first(where: { $0.title == "详情" }) {
+            if let window = NSApp.windows.first(where: { $0.title == "详情" || $0.title == "Details" }) {
                 WindowManager.centerDetailWindowRelativeToMainWindow(detailWindow: window)
             }
         }

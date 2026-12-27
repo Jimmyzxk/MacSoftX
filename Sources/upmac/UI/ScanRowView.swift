@@ -64,12 +64,12 @@ public struct ScanRowView: View {
                         .truncationMode(.tail)
 
                     if item.isSystemComponent {
-                        DSBadge("系统组件", color: DesignSystem.Colors.systemBadge)
+                        DSBadge(L10n.tr("status.system_component"), color: DesignSystem.Colors.systemBadge)
                     } else if item.needsSudo {
-                        DSBadge("需管理员", color: DesignSystem.Colors.warning, systemImage: "lock.fill")
+                        DSBadge(L10n.tr("status.needs_sudo"), color: DesignSystem.Colors.warning, systemImage: "lock.fill")
                     }
                     if item.requiresLogin {
-                        DSBadge(neutral: "需登录", systemImage: "person.crop.circle")
+                        DSBadge(neutral: L10n.tr("status.requires_login"), systemImage: "person.crop.circle")
                     }
                 }
 
@@ -118,8 +118,8 @@ public struct ScanRowView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("在右侧查看详情")
-                .accessibilityLabel("查看 \(item.name) 详情")
+                .help(L10n.tr("scan.row.details.help"))
+                .accessibilityLabel(L10n.format("scan.row.details.a11y", item.name))
             }
             .layoutPriority(1)
         }
@@ -152,7 +152,7 @@ public struct ScanRowView: View {
         Button {
             onDetail?()
         } label: {
-            Label("查看详情", systemImage: "info.circle")
+            Label(L10n.tr("common.view_details"), systemImage: "info.circle")
         }
 
         Divider()
@@ -161,22 +161,22 @@ public struct ScanRowView: View {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(UpgradeCommandHint.text(for: item), forType: .string)
         } label: {
-            Label("复制升级命令", systemImage: "doc.on.doc")
+            Label(L10n.tr("scan.row.copy_upgrade_command"), systemImage: "doc.on.doc")
         }
 
         Menu {
-            Button("跳过本次") { appState.skipOnce(item: item) }
-            Button("稍后 7 天") { appState.ignore(item: item, scope: .until, durationDays: 7) }
-            Button("永久忽略") { appState.ignore(item: item, scope: .forever) }
+            Button(L10n.tr("common.skip_once")) { appState.skipOnce(item: item) }
+            Button(L10n.tr("common.snooze_7d")) { appState.ignore(item: item, scope: .until, durationDays: 7) }
+            Button(L10n.tr("common.ignore_forever")) { appState.ignore(item: item, scope: .forever) }
         } label: {
-            Label("忽略此项", systemImage: "eye.slash")
+            Label(L10n.tr("common.ignore_item"), systemImage: "eye.slash")
         }
 
         if let path = matchedAppPath {
             Button {
                 NSWorkspace.shared.selectFile(path, inFileViewerRootedAtPath: "")
             } label: {
-                Label("在 Finder 中显示", systemImage: "folder")
+                Label(L10n.tr("common.reveal_in_finder"), systemImage: "folder")
             }
         }
 
@@ -185,7 +185,7 @@ public struct ScanRowView: View {
         Button {
             Task { await appState.reloadAll() }
         } label: {
-            Label("立即扫描", systemImage: "arrow.clockwise")
+            Label(L10n.tr("common.scan_now"), systemImage: "arrow.clockwise")
         }
     }
 
@@ -197,13 +197,13 @@ public struct ScanRowView: View {
                 ProgressView().controlSize(.small)
                 if let start = appState.updateStartedAt[item.id] {
                     TimelineView(.periodic(from: start, by: 1)) { context in
-                        Text("更新中 \(Int(context.date.timeIntervalSince(start)))s")
+                        Text(L10n.format("scan.row.updating_elapsed", Int(context.date.timeIntervalSince(start))))
                             .font(DesignSystem.Typography.meta.weight(.medium))
                             .foregroundStyle(DesignSystem.Colors.textSecondary)
                             .monospacedDigit()
                     }
                 } else {
-                    Text("更新中…")
+                    Text(L10n.tr("scan.updating"))
                         .font(DesignSystem.Typography.meta.weight(.medium))
                         .foregroundStyle(DesignSystem.Colors.textSecondary)
                 }
@@ -213,7 +213,7 @@ public struct ScanRowView: View {
         case .success(let newVersion):
             ResultPill(
                 symbol: "checkmark.circle.fill",
-                text: (newVersion ?? item.latestVersion).map { "已更新至 \($0)" } ?? "已更新",
+                text: (newVersion ?? item.latestVersion).map { L10n.format("scan.row.updated_to", $0) } ?? L10n.tr("scan.row.updated"),
                 tint: DesignSystem.Colors.success
             )
 
@@ -234,7 +234,7 @@ public struct ScanRowView: View {
                 .frame(maxWidth: 180, alignment: .trailing)
                 .help(message)
 
-                Button("重试") {
+                Button(L10n.tr("common.retry")) {
                     Task { await appState.update(item) }
                 }
                 .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
@@ -249,32 +249,32 @@ public struct ScanRowView: View {
     @ViewBuilder
     private var idleAction: some View {
         if item.isSystemComponent {
-            Text("随 macOS 更新")
+            Text(L10n.tr("scan.row.system_note"))
                 .font(DesignSystem.Typography.meta)
                 .foregroundStyle(DesignSystem.Colors.textTertiary)
-                .help("macOS 自带组件，请在「系统设置 - 通用 - 软件更新」中更新")
+                .help(L10n.tr("scan.row.system_help"))
         } else if item.needsSudo {
-            Text("需在终端用 sudo 更新")
+            Text(L10n.tr("scan.row.sudo_note"))
                 .font(DesignSystem.Typography.meta)
                 .foregroundStyle(DesignSystem.Colors.textTertiary)
-                .help("需要管理员提权。可在详情面板复制升级命令后到终端执行")
+                .help(L10n.tr("scan.row.sudo_help"))
         } else if item.requiresLogin {
-            Text("请先登录 App Store")
+            Text(L10n.tr("scan.row.login_note"))
                 .font(DesignSystem.Typography.meta)
                 .foregroundStyle(DesignSystem.Colors.textTertiary)
         } else if item.takesOverWithBrew {
-            Button("更新") {
+            Button(L10n.tr("common.update")) {
                 Task { await appState.update(item) }
             }
             .buttonStyle(DSCapsuleButtonStyle(kind: .prominent))
             .disabled(isBusyElsewhere)
-            .help("通过 Homebrew 下载并安装新版本，应用会先退出，之后由 Homebrew 接管更新")
+            .help(L10n.tr("scan.row.adopt_help"))
         } else if item.providerId.lowercased() == "apps" {
             if let infoURL = item.infoURL, !infoURL.isEmpty {
                 Button {
                     Task { await appState.update(item) }
                 } label: {
-                    Label("下载页", systemImage: "arrow.up.right")
+                    Label(L10n.tr("scan.row.download_page"), systemImage: "arrow.up.right")
                 }
                 .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
                 .disabled(isBusyElsewhere)
@@ -283,14 +283,14 @@ public struct ScanRowView: View {
                 Button {
                     Task { await appState.update(item) }
                 } label: {
-                    Label("打开应用", systemImage: "arrow.up.forward.app")
+                    Label(L10n.tr("scan.row.open_app"), systemImage: "arrow.up.forward.app")
                 }
                 .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
                 .disabled(isBusyElsewhere)
-                .help("启动该应用并触发它内置的更新检查")
+                .help(L10n.tr("scan.row.open_app_help"))
             }
         } else {
-            Button("更新") {
+            Button(L10n.tr("common.update")) {
                 Task { await appState.update(item) }
             }
             .buttonStyle(DSCapsuleButtonStyle(kind: .prominent))

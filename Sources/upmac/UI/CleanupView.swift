@@ -5,6 +5,13 @@ public enum CleanupSubSection: String, CaseIterable, Identifiable {
     case software = "可卸载软件"
     case leftovers = "发现的残留"
     public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .software: return L10n.tr("cleanup.section.software")
+        case .leftovers: return L10n.tr("cleanup.section.leftovers")
+        }
+    }
 }
 
 /// 清理页（两区块：可卸载软件 + 发现的残留孤儿文件）
@@ -15,6 +22,7 @@ public enum CleanupSubSection: String, CaseIterable, Identifiable {
 public struct CleanupView: View {
     @ObservedObject var appState: AppState
     @ObservedObject var inventoryService: InventoryService
+    @ObservedObject private var languageManager = LanguageManager.shared
 
     @State private var activeSection: CleanupSubSection = .software
     @State private var searchText: String = ""
@@ -140,13 +148,13 @@ public struct CleanupView: View {
                 await scanLeftovers()
             }
         }
-        .alert("确认移入废纸篓？", isPresented: $showTrashConfirmAlert) {
-            Button("移入废纸篓", role: .destructive) {
+        .alert(L10n.tr("cleanup.alert.trash.title"), isPresented: $showTrashConfirmAlert) {
+            Button(L10n.tr("common.move_to_trash"), role: .destructive) {
                 trashSelectedLeftovers()
             }
-            Button("取消", role: .cancel) {}
+            Button(L10n.tr("common.cancel"), role: .cancel) {}
         } message: {
-            Text("将把已选的 \(selectedLeftoversCount) 项残留文件（共 \(ByteCountFormatter.string(fromByteCount: selectedLeftoversSize, countStyle: .file))）移入废纸篓。\n清理前会重新核对库存与文件状态，文件可随时在 macOS 废纸篓中还原。")
+            Text(L10n.format("cleanup.alert.trash.message", selectedLeftoversCount, ByteCountFormatter.string(fromByteCount: selectedLeftoversSize, countStyle: .file)))
         }
     }
 
@@ -156,8 +164,8 @@ public struct CleanupView: View {
         HStack(spacing: 10) {
             DSPillTabs(
                 options: [
-                    (value: CleanupSubSection.software, title: CleanupSubSection.software.rawValue, count: filteredSoftware.count),
-                    (value: CleanupSubSection.leftovers, title: CleanupSubSection.leftovers.rawValue, count: leftoverTabCount)
+                    (value: CleanupSubSection.software, title: CleanupSubSection.software.displayName, count: filteredSoftware.count),
+                    (value: CleanupSubSection.leftovers, title: CleanupSubSection.leftovers.displayName, count: leftoverTabCount)
                 ],
                 selection: $activeSection
             )
@@ -165,22 +173,22 @@ public struct CleanupView: View {
             Spacer(minLength: 8)
 
             if activeSection == .software {
-                DSSearchField(placeholder: "搜索软件名称或来源", text: $searchText, width: 200)
+                DSSearchField(placeholder: L10n.tr("cleanup.search"), text: $searchText, width: 200)
 
                 DSPillTabs(
-                    options: CategoryFilter.allCases.map { (value: $0, title: $0.rawValue, count: nil) },
+                    options: CategoryFilter.allCases.map { (value: $0, title: $0.displayName, count: nil) },
                     selection: $categoryFilter
                 )
             } else {
                 Button {
                     Task { await scanLeftovers() }
                 } label: {
-                    Label("重新扫描", systemImage: "arrow.clockwise")
+                    Label(L10n.tr("common.rescan"), systemImage: "arrow.clockwise")
                         .symbolEffect(.rotate, options: .repeating, isActive: isScanningLeftovers && !reduceMotion)
                 }
                 .buttonStyle(DSCapsuleButtonStyle(kind: .secondary, compact: false))
                 .disabled(isScanningLeftovers || isTrashingLeftovers)
-                .help("重新扫描孤儿残留")
+                .help(L10n.tr("cleanup.rescan.help"))
             }
         }
         .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
@@ -207,7 +215,7 @@ public struct CleanupView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("关闭通知")
+            .accessibilityLabel(L10n.tr("common.close_notice"))
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -219,12 +227,12 @@ public struct CleanupView: View {
     @ViewBuilder
     private var softwareListView: some View {
         if inventoryService.items.isEmpty && inventoryService.isLoading {
-            loadingState(title: "正在整理已安装软件…")
+            loadingState(title: L10n.tr("cleanup.loading_software"))
         } else if filteredSoftware.isEmpty {
             DSEmptyStateView(
                 style: .neutral(systemImage: "magnifyingglass"),
-                title: "未找到可卸载软件",
-                subtitle: searchText.isEmpty ? "当前分类下暂无可卸载项目" : "尝试换个关键词或切换分类"
+                title: L10n.tr("cleanup.no_software.title"),
+                subtitle: searchText.isEmpty ? L10n.tr("cleanup.no_software.empty") : L10n.tr("cleanup.no_software.filtered")
             )
         } else {
             let apps = filteredSoftware.filter { $0.kind == .app }
@@ -233,13 +241,13 @@ public struct CleanupView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     safetyNote(
                         systemImage: "shield.lefthalf.filled",
-                        text: "卸载前会先展示完整方案：包管理器安装的软件使用对应命令卸载，其余应用移入废纸篓，系统内置应用已自动排除。"
+                        text: L10n.tr("cleanup.software_note")
                     )
                     if !apps.isEmpty {
-                        softwareGroup(title: "应用", systemImage: "square.grid.2x2.fill", tint: EcosystemTheme.apps, items: apps)
+                        softwareGroup(title: L10n.tr("kind.apps_group"), systemImage: "square.grid.2x2.fill", tint: EcosystemTheme.apps, items: apps)
                     }
                     if !clis.isEmpty {
-                        softwareGroup(title: "命令行工具", systemImage: "terminal.fill", tint: EcosystemTheme.homebrew, items: clis)
+                        softwareGroup(title: L10n.tr("kind.cli_group"), systemImage: "terminal.fill", tint: EcosystemTheme.homebrew, items: clis)
                     }
                 }
                 .padding(.horizontal, DesignSystem.Spacing.contentHorizontal)
@@ -273,20 +281,20 @@ public struct CleanupView: View {
     @ViewBuilder
     private var leftoversListView: some View {
         if isScanningLeftovers {
-            loadingState(title: "正在扫描孤儿残留文件…")
+            loadingState(title: L10n.tr("cleanup.loading_leftovers"))
         } else if !isInventoryComplete {
             // 库存不完整：无法判断谁「已卸载」，必须暂停残留判定
             DSEmptyStateView(
                 style: .warning(systemImage: "exclamationmark.shield.fill"),
-                title: inventoryService.isLoading ? "正在核对软件库存…" : "软件库存不完整，已暂停残留清理",
+                title: inventoryService.isLoading ? L10n.tr("cleanup.incomplete.loading") : L10n.tr("cleanup.incomplete.paused"),
                 subtitle: inventoryService.isLoading
-                    ? "库存核对完成后才会判定残留，避免把仍在使用的软件数据误判为残留。"
-                    : "部分来源未能读取，无法确认哪些软件已卸载。请重新扫描库存后再试。"
+                    ? L10n.tr("cleanup.incomplete.loading_sub")
+                    : L10n.tr("cleanup.incomplete.paused_sub")
             ) {
                 Button {
                     Task { await inventoryService.refresh(); await scanLeftovers() }
                 } label: {
-                    Label("重新扫描", systemImage: "arrow.clockwise")
+                    Label(L10n.tr("common.rescan"), systemImage: "arrow.clockwise")
                 }
                 .buttonStyle(DSCapsuleButtonStyle(kind: .secondary, compact: false))
                 .disabled(inventoryService.isLoading || isScanningLeftovers || isTrashingLeftovers)
@@ -295,8 +303,8 @@ public struct CleanupView: View {
         } else if leftovers.isEmpty {
             DSEmptyStateView(
                 style: .success(systemImage: "checkmark.shield.fill"),
-                title: "未发现孤儿残留文件",
-                subtitle: "规则库中暂未检测到已卸载软件遗留的无主配置或缓存"
+                title: L10n.tr("cleanup.no_leftovers.title"),
+                subtitle: L10n.tr("cleanup.no_leftovers.subtitle")
             )
         } else {
             VStack(spacing: 0) {
@@ -306,8 +314,8 @@ public struct CleanupView: View {
 
                         if !confirmedLeftovers.isEmpty {
                             leftoverGroup(
-                                title: "确认残留",
-                                subtitle: "软件已卸载且名称强匹配，日志与缓存默认勾选",
+                                title: L10n.tr("cleanup.group.confirmed"),
+                                subtitle: L10n.tr("cleanup.group.confirmed.sub"),
                                 systemImage: "checkmark.seal.fill",
                                 tint: DesignSystem.Colors.accent,
                                 items: confirmedLeftovers
@@ -317,8 +325,8 @@ public struct CleanupView: View {
                         if !suspectedLeftovers.isEmpty {
                             if isSuspectedExpanded {
                                 leftoverGroup(
-                                    title: "疑似与待确认",
-                                    subtitle: "含偏好配置或弱线索，清理将丢失历史配置，默认不勾选",
+                                    title: L10n.tr("cleanup.group.suspected"),
+                                    subtitle: L10n.tr("cleanup.group.suspected.sub"),
                                     systemImage: "questionmark.circle.fill",
                                     tint: DesignSystem.Colors.warning,
                                     items: suspectedLeftovers
@@ -339,19 +347,19 @@ public struct CleanupView: View {
 
     private var leftoverOverviewCard: some View {
         HStack(alignment: .center, spacing: 0) {
-            overviewMetric(value: "\(confirmedLeftovers.count)", label: "确认残留", tint: DesignSystem.Colors.accent)
+            overviewMetric(value: "\(confirmedLeftovers.count)", label: L10n.tr("cleanup.group.confirmed"), tint: DesignSystem.Colors.accent)
             metricDivider
-            overviewMetric(value: "\(suspectedLeftovers.count)", label: "疑似 / 待确认", tint: DesignSystem.Colors.warning)
+            overviewMetric(value: "\(suspectedLeftovers.count)", label: L10n.tr("cleanup.metric.suspected"), tint: DesignSystem.Colors.warning)
             metricDivider
-            overviewMetric(value: ByteCountFormatter.string(fromByteCount: totalLeftoversSize, countStyle: .file), label: "合计占用", tint: DesignSystem.Colors.textPrimary)
+            overviewMetric(value: ByteCountFormatter.string(fromByteCount: totalLeftoversSize, countStyle: .file), label: L10n.tr("cleanup.metric.total_size"), tint: DesignSystem.Colors.textPrimary)
 
             Spacer(minLength: 24)
 
             VStack(alignment: .trailing, spacing: 4) {
-                Label("只移入废纸篓，可随时还原", systemImage: "arrow.uturn.backward.circle")
+                Label(L10n.tr("cleanup.trash_only"), systemImage: "arrow.uturn.backward.circle")
                     .font(DesignSystem.Typography.meta.weight(.medium))
                     .foregroundStyle(DesignSystem.Colors.textSecondary)
-                Text("清理前会重新核对库存与文件变化")
+                Text(L10n.tr("cleanup.recheck_note"))
                     .font(DesignSystem.Typography.meta)
                     .foregroundStyle(DesignSystem.Colors.textTertiary)
             }
@@ -394,16 +402,16 @@ public struct CleanupView: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(DesignSystem.Colors.warning)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("另有 \(suspectedLeftovers.count) 项疑似残留已折叠")
+                    Text(L10n.format("cleanup.suspected.collapsed", suspectedLeftovers.count))
                         .font(DesignSystem.Typography.bodyMedium)
                         .foregroundStyle(DesignSystem.Colors.textPrimary)
-                    Text("线索较弱或包含偏好配置，宁缺毋滥，默认不参与清理")
+                    Text(L10n.tr("cleanup.suspected.collapsed_sub"))
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textSecondary)
                 }
                 Spacer(minLength: 8)
                 HStack(spacing: 4) {
-                    Text("展开查看")
+                    Text(L10n.tr("common.expand"))
                     Image(systemName: "chevron.down")
                         .font(.system(size: 9, weight: .bold))
                 }
@@ -436,7 +444,7 @@ public struct CleanupView: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                     if isSuspectedGroup {
-                        Button("收起") {
+                        Button(L10n.tr("common.collapse")) {
                             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
                                 isSuspectedExpanded = false
                             }
@@ -445,7 +453,7 @@ public struct CleanupView: View {
                         .font(DesignSystem.Typography.meta.weight(.semibold))
                         .foregroundStyle(DesignSystem.Colors.textSecondary)
                     }
-                    Button(allSelected ? "取消全选" : "全选") {
+                    Button(allSelected ? L10n.tr("common.deselect_all") : L10n.tr("common.select_all")) {
                         setSelection(!allSelected, for: items)
                     }
                     .buttonStyle(.plain)
@@ -478,11 +486,11 @@ public struct CleanupView: View {
     private var trashActionBar: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("已选 \(selectedLeftoversCount) 项 · 共 \(ByteCountFormatter.string(fromByteCount: selectedLeftoversSize, countStyle: .file))")
+                Text(L10n.format("cleanup.selected_summary", selectedLeftoversCount, ByteCountFormatter.string(fromByteCount: selectedLeftoversSize, countStyle: .file)))
                     .font(DesignSystem.Typography.bodyBold)
                     .monospacedDigit()
                     .foregroundStyle(DesignSystem.Colors.textPrimary)
-                Text("安全红线：所有清理一律移入废纸篓，可放回原处")
+                Text(L10n.tr("cleanup.safety_line"))
                     .font(DesignSystem.Typography.meta)
                     .foregroundStyle(DesignSystem.Colors.textSecondary)
             }
@@ -495,10 +503,10 @@ public struct CleanupView: View {
                 if isTrashingLeftovers {
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.mini)
-                        Text("正在核对并清理…")
+                        Text(L10n.tr("cleanup.cleaning"))
                     }
                 } else {
-                    Label("移入废纸篓", systemImage: "trash")
+                    Label(L10n.tr("common.move_to_trash"), systemImage: "trash")
                 }
             }
             .buttonStyle(DSCapsuleButtonStyle(kind: .destructive, compact: false))
@@ -577,7 +585,7 @@ public struct CleanupView: View {
                 cleanupResultBanner = result.summary
             } else {
                 outcome = .failure
-                cleanupResultBanner = "库存不完整或文件发生变化，已停止清理，请重新核对。"
+                cleanupResultBanner = L10n.tr("cleanup.recheck_failed")
             }
             isTrashingLeftovers = false
             await scanLeftovers()
@@ -616,7 +624,7 @@ private struct CleanupSoftwareRow: View {
                     Circle()
                         .fill(EcosystemTheme.color(for: item.sourceId))
                         .frame(width: DesignSystem.Spacing.dotSize, height: DesignSystem.Spacing.dotSize)
-                    Text(item.sourceDisplayName)
+                    Text(item.localizedSourceDisplayName)
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textSecondary)
                         .lineLimit(1)
@@ -655,12 +663,12 @@ private struct CleanupSoftwareRow: View {
             Spacer(minLength: 8)
 
             Button(action: onUninstall) {
-                Label("卸载", systemImage: "trash")
+                Label(L10n.tr("common.uninstall"), systemImage: "trash")
             }
             .buttonStyle(DSCapsuleButtonStyle(kind: .destructive))
             .disabled(isBusy || unavailableReason != nil)
-            .help(unavailableReason ?? "查看卸载方案")
-            .accessibilityHint(unavailableReason ?? "打开卸载方案")
+            .help(unavailableReason ?? L10n.tr("cleanup.uninstall.help"))
+            .accessibilityHint(unavailableReason ?? L10n.tr("cleanup.uninstall.a11y"))
         }
         .padding(.horizontal, DesignSystem.RowMetrics.horizontalPadding)
         .frame(height: DesignSystem.RowMetrics.rowHeight)
@@ -685,7 +693,7 @@ private struct CleanupLeftoverRow: View {
             Toggle("", isOn: $isSelected)
                 .toggleStyle(.checkbox)
                 .labelsHidden()
-                .accessibilityLabel("选择 \(item.name)")
+                .accessibilityLabel(L10n.format("cleanup.select.a11y", item.name))
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
@@ -695,8 +703,8 @@ private struct CleanupLeftoverRow: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                     DSBadge(neutral: item.inferredAppName)
-                    DSBadge(item.confidence.rawValue, color: confidenceColor)
-                    DSBadge(neutral: item.category.rawValue)
+                    DSBadge(item.confidence.displayName, color: confidenceColor)
+                    DSBadge(neutral: item.category.displayName)
                 }
 
                 Text(item.path)

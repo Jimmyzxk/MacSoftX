@@ -11,9 +11,9 @@ public enum AppAppearance: String, CaseIterable, Identifiable, Codable, Sendable
 
     public var displayName: String {
         switch self {
-        case .system: return "跟随系统"
-        case .light: return "浅色"
-        case .dark: return "深色"
+        case .system: return L10n.tr("appearance.system")
+        case .light: return L10n.tr("appearance.light")
+        case .dark: return L10n.tr("appearance.dark")
         }
     }
 
@@ -130,7 +130,7 @@ public final class AppearanceManager: ObservableObject {
         }
         switch result {
         case .success: saveError = nil
-        case .failure(let error): saveError = "外观仅本次生效：" + error.localizedDescription
+        case .failure(let error): saveError = L10n.format("appearance.save_failed", error.localizedDescription)
         }
     }
 }

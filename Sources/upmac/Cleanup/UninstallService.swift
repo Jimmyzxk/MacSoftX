@@ -29,7 +29,7 @@ public final class UninstallService: Sendable {
                 appSizeInBytes: 0,
                 files: [],
                 isAppleProtected: true,
-                warningMessage: "系统保护：\(item.name) 为 Apple 核心系统组件，禁止卸载。"
+                warningMessage: L10n.format("uninstall.system_warning", item.name)
             )
         }
 
@@ -151,7 +151,7 @@ public final class UninstallService: Sendable {
                 isSuccess: failed.isEmpty,
                 trashedPaths: trashed,
                 failedPaths: failed,
-                message: "已通过 \(provider) 完成卸载" + (trashed.isEmpty ? "" : "，并清理了 \(trashed.count) 项散落文件"),
+                message: L10n.format("uninstall.done.managed", provider) + (trashed.isEmpty ? "" : L10n.format("uninstall.done.managed_extra", trashed.count)),
                 totalFreedBytes: totalFreed
             )
 
@@ -184,8 +184,8 @@ public final class UninstallService: Sendable {
                 trashedPaths: trashed,
                 failedPaths: failed,
                 message: isSuccess
-                    ? "已成功将 \(trashed.count) 项文件移入废纸篓"
-                    : "部分文件移入废纸篓失败（\(failed.count) 项）",
+                    ? L10n.format("uninstall.done.trashed", trashed.count)
+                    : L10n.format("uninstall.done.partial", failed.count),
                 totalFreedBytes: totalFreed
             )
         }
@@ -205,7 +205,7 @@ public final class UninstallService: Sendable {
         case .cask:
             guard let token = item.caskIdentifier, !token.isEmpty, !token.hasPrefix("-"),
                   item.sourceId != "brew-cask" || token.range(of: "^[a-z0-9][a-z0-9._-]*$", options: .regularExpression) != nil else {
-                return .unsupported("未找到有效的 Homebrew Cask 标识，请刷新库存")
+                return .unsupported(L10n.tr("uninstall.unsupported.cask_id"))
             }
             return .packageManager(executable: "brew", arguments: ["uninstall", "--cask", token], provider: "Homebrew Cask")
         case .formula:
@@ -219,9 +219,9 @@ public final class UninstallService: Sendable {
         case .standalone:
             return .fileTrash(appPath: item.path)
         case .localCli:
-            return .unsupported("本地独立 CLI 不支持自动卸载，请使用其自带卸载命令或在终端处理")
+            return .unsupported(L10n.tr("uninstall.unsupported.local_cli"))
         case .mas, .unsupported:
-            return .unsupported("暂不支持自动卸载，请通过 \(item.sourceDisplayName) 管理此软件")
+            return .unsupported(L10n.format("uninstall.unsupported.generic", item.localizedSourceDisplayName))
         }
     }
 
@@ -432,14 +432,14 @@ public final class UninstallService: Sendable {
         let fm = FileManager.default
 
         guard fm.fileExists(atPath: path) else {
-            return .failure(.fileTrashFailed(path: path, reason: "文件不存在"))
+            return .failure(.fileTrashFailed(path: path, reason: L10n.tr("uninstall.safety.missing")))
         }
 
         // 1. 检查待删路径本身是否为符号链接（拒绝删除符号链接，防止外部目录劫持）
         if let attrs = try? fm.attributesOfItem(atPath: path),
            let fileType = attrs[.type] as? FileAttributeType,
            fileType == .typeSymbolicLink {
-            return .failure(.fileTrashFailed(path: path, reason: "安全防护：待删路径为符号链接，禁止删除链接本身"))
+            return .failure(.fileTrashFailed(path: path, reason: L10n.tr("uninstall.safety.symlink")))
         }
 
         // 2. 规范化并解析 realpath
@@ -452,7 +452,7 @@ public final class UninstallService: Sendable {
         // 越界风险由下方类别白名单兜底（白名单不含 /var 下的任意路径）。
         let forbiddenPrefixes = ["/System", "/usr", "/bin", "/sbin", "/etc", "/dev"]
         if resolvedPath == "/" || forbiddenPrefixes.contains(where: { resolvedPath == $0 || resolvedPath.hasPrefix($0 + "/") }) {
-            return .failure(.fileTrashFailed(path: path, reason: "安全防护：命中系统敏感目录保护"))
+            return .failure(.fileTrashFailed(path: path, reason: L10n.tr("uninstall.safety.sensitive")))
         }
 
         // 4. 显式类别父目录白名单匹配
@@ -503,7 +503,7 @@ public final class UninstallService: Sendable {
         }
 
         guard isWithinAllowed else {
-            return .failure(.fileTrashFailed(path: path, reason: "安全防护：不在类别「\(file.category.rawValue)」允许的父目录范围内"))
+            return .failure(.fileTrashFailed(path: path, reason: L10n.format("uninstall.safety.category_bounds", file.category.displayName)))
         }
 
         return .success(rawURL)

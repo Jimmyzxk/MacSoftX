@@ -55,7 +55,7 @@ public struct InventoryRowView: View {
                         Circle()
                             .fill(EcosystemTheme.color(for: item.sourceId))
                             .frame(width: DesignSystem.Spacing.dotSize, height: DesignSystem.Spacing.dotSize)
-                        Text(item.sourceDisplayName)
+                        Text(item.localizedSourceDisplayName)
                             .font(DesignSystem.Typography.meta)
                             .foregroundStyle(DesignSystem.Colors.textSecondary)
                             .lineLimit(1)
@@ -77,7 +77,7 @@ public struct InventoryRowView: View {
                         Circle()
                             .fill(EcosystemTheme.color(for: item.sourceId))
                             .frame(width: DesignSystem.Spacing.dotSize, height: DesignSystem.Spacing.dotSize)
-                        Text(item.sourceDisplayName)
+                        Text(item.localizedSourceDisplayName)
                             .font(DesignSystem.Typography.meta)
                             .foregroundStyle(DesignSystem.Colors.textSecondary)
                             .lineLimit(1)
@@ -114,7 +114,7 @@ public struct InventoryRowView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("查看 \(item.name) 详情")
+            .accessibilityLabel(L10n.format("inventory.row.details.a11y", item.name))
         }
         .padding(.horizontal, DesignSystem.RowMetrics.horizontalPadding)
         .frame(height: DesignSystem.RowMetrics.rowHeight)
@@ -136,14 +136,14 @@ public struct InventoryRowView: View {
     @ViewBuilder
     private var statusBadge: some View {
         if isCaskUpdatable {
-            DSBadge("可更新", color: DesignSystem.Colors.accent, systemImage: "arrow.up")
-                .help("检测到新版本 \(caskLatestVersion ?? "")，在详情中查看下载页")
+            DSBadge(L10n.tr("status.updatable"), color: DesignSystem.Colors.accent, systemImage: "arrow.up")
+                .help(L10n.format("inventory.row.updatable.help", caskLatestVersion ?? ""))
         } else if item.status == .unmanaged {
-            DSBadge("手动安装", color: DesignSystem.Colors.warning, systemImage: "hand.raised.fill")
-                .help("点选可在右侧检测是否支持由 Homebrew 接管")
+            DSBadge(L10n.tr("status.manual_install"), color: DesignSystem.Colors.warning, systemImage: "hand.raised.fill")
+                .help(L10n.tr("inventory.row.manual.help"))
         } else {
-            DSBadge(neutral: "受管", dotColor: DesignSystem.Colors.success)
-                .help("由 \(item.sourceDisplayName) 管理，可在「待更新」中统一升级")
+            DSBadge(neutral: L10n.tr("status.managed"), dotColor: DesignSystem.Colors.success)
+                .help(L10n.format("inventory.row.managed.help", item.localizedSourceDisplayName))
         }
     }
 
@@ -154,7 +154,7 @@ public struct InventoryRowView: View {
         Button {
             onDetail?()
         } label: {
-            Label("查看详情", systemImage: "info.circle")
+            Label(L10n.tr("common.view_details"), systemImage: "info.circle")
         }
 
         Divider()
@@ -163,7 +163,7 @@ public struct InventoryRowView: View {
             Button {
                 NSWorkspace.shared.selectFile(path, inFileViewerRootedAtPath: "")
             } label: {
-                Label("在 Finder 中显示", systemImage: "folder")
+                Label(L10n.tr("common.reveal_in_finder"), systemImage: "folder")
             }
         }
 
@@ -171,7 +171,7 @@ public struct InventoryRowView: View {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(item.name, forType: .string)
         } label: {
-            Label("复制名称", systemImage: "doc.on.doc")
+            Label(L10n.tr("common.copy_name"), systemImage: "doc.on.doc")
         }
 
         if let path = item.path {
@@ -179,7 +179,7 @@ public struct InventoryRowView: View {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(path, forType: .string)
             } label: {
-                Label("复制路径", systemImage: "link")
+                Label(L10n.tr("common.copy_path"), systemImage: "link")
             }
         }
 
@@ -187,17 +187,17 @@ public struct InventoryRowView: View {
 
         if item.status == .unmanaged, let state = appState {
             Menu {
-                Button("跳过本次") {
+                Button(L10n.tr("common.skip_once")) {
                     state.skipOnce(item: item.ruleItem)
                 }
-                Button("稍后 7 天") {
+                Button(L10n.tr("common.snooze_7d")) {
                     state.ignore(inventoryItem: item, scope: .until, durationDays: 7)
                 }
-                Button("永久忽略") {
+                Button(L10n.tr("common.ignore_forever")) {
                     state.ignore(inventoryItem: item, scope: .forever)
                 }
             } label: {
-                Label("忽略此项", systemImage: "eye.slash")
+                Label(L10n.tr("common.ignore_item"), systemImage: "eye.slash")
             }
         }
     }

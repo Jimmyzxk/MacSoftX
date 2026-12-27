@@ -111,29 +111,29 @@ public enum SelfUpdateParser {
         do {
             payload = try JSONDecoder().decode(GitHubReleasePayload.self, from: data)
         } catch {
-            throw ProviderError.parsingFailed("无法解析 GitHub Release 信息：\(error.localizedDescription)")
+            throw ProviderError.parsingFailed(L10n.format("self_update.parse_failed", error.localizedDescription))
         }
 
         guard payload.draft != true, payload.prerelease != true else {
-            throw ProviderError.parsingFailed("最新 Release 为草稿或预发布版本")
+            throw ProviderError.parsingFailed(L10n.tr("self_update.draft"))
         }
 
         let version = normalizeVersion(payload.tag_name)
         guard !version.isEmpty else {
-            throw ProviderError.parsingFailed("Release 缺少有效版本号")
+            throw ProviderError.parsingFailed(L10n.tr("self_update.no_version"))
         }
 
         guard let htmlURL = URL(string: payload.html_url), isAllowedHTMLURL(htmlURL) else {
-            throw ProviderError.parsingFailed("Release 页面地址不受信任")
+            throw ProviderError.parsingFailed(L10n.tr("self_update.untrusted_page"))
         }
 
         guard let asset = payload.assets.first(where: { $0.name.lowercased().hasSuffix(".dmg") && $0.name.contains("MacsoftX") })
             ?? payload.assets.first(where: { $0.name.lowercased().hasSuffix(".dmg") }) else {
-            throw ProviderError.parsingFailed("Release 未提供 .dmg 安装包")
+            throw ProviderError.parsingFailed(L10n.tr("self_update.no_dmg"))
         }
 
         guard let dmgURL = URL(string: asset.browser_download_url), isAllowedDownloadURL(dmgURL) else {
-            throw ProviderError.parsingFailed("安装包下载地址不受信任")
+            throw ProviderError.parsingFailed(L10n.tr("self_update.untrusted_dmg"))
         }
 
         let sha = extractSHA256(digest: asset.digest, body: payload.body)
@@ -318,11 +318,11 @@ public final class SelfUpdateService: ObservableObject {
     ) -> InstallEligibility {
         let standard = bundleURL.standardizedFileURL
         guard standard.pathExtension.lowercased() == "app" else {
-            return .unsupported(reason: "当前为调试二进制，不支持自动替换，请打包为 .app 或通过 Homebrew 更新")
+            return .unsupported(reason: L10n.tr("self_update.debug_binary"))
         }
         let parent = standard.deletingLastPathComponent().path
         guard fileManager.isWritableFile(atPath: parent) else {
-            return .unsupported(reason: "当前安装目录无写入权限，请前往 Release 页面手动下载或使用 Homebrew 更新")
+            return .unsupported(reason: L10n.tr("self_update.no_write_perm"))
         }
         return .eligible(targetURL: standard)
     }
@@ -356,7 +356,7 @@ public final class SelfUpdateService: ObservableObject {
             guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
                 let code = (response as? HTTPURLResponse)?.statusCode ?? -1
                 if !silent {
-                    state = .error(message: "检查更新失败（HTTP \(code)），请稍后重试", release: availableRelease)
+                    state = .error(message: L10n.format("self_update.check_http", code), release: availableRelease)
                 }
                 return
             }
@@ -378,7 +378,7 @@ public final class SelfUpdateService: ObservableObject {
             }
         } catch {
             if !silent {
-                state = .error(message: "检查更新失败，请检查网络连接后重试", release: availableRelease)
+                state = .error(message: L10n.tr("self_update.check_network"), release: availableRelease)
             }
         }
     }
@@ -388,7 +388,7 @@ public final class SelfUpdateService: ObservableObject {
         guard !isBusy else { return }
 
         if appState.isUpdatingAll || appState.updateStatuses.values.contains(.updating) {
-            state = .error(message: "当前有其他软件正在更新，请完成后再更新 Macsoft X", release: release)
+            state = .error(message: L10n.tr("self_update.other_updating"), release: release)
             return
         }
 
@@ -423,7 +423,7 @@ public final class SelfUpdateService: ObservableObject {
             do {
                 try helper.run()
             } catch {
-                state = .error(message: "无法启动 Homebrew 更新任务：\(error.localizedDescription)", release: release)
+                state = .error(message: L10n.format("self_update.brew_launch_failed", error.localizedDescription), release: release)
                 return
             }
             await terminateForSelfUpdate(appState: appState)
@@ -431,7 +431,7 @@ public final class SelfUpdateService: ObservableObject {
         }
 
         guard let expectedSHA = release.sha256, !expectedSHA.isEmpty else {
-            state = .error(message: "未找到可信的 SHA256 校验值，已取消自动安装，请前往 Release 页面手动下载", release: release)
+            state = .error(message: L10n.tr("self_update.no_sha"), release: release)
             return
         }
 
@@ -474,7 +474,7 @@ public final class SelfUpdateService: ObservableObject {
             let actualSHA = try SelfUpdateParser.computeSHA256(fileURL: dmgURL)
             guard actualSHA == expectedSHA.lowercased() else {
                 await cleanup()
-                state = .error(message: "安装包 SHA256 校验不匹配，已中止安装", release: release)
+                state = .error(message: L10n.tr("self_update.sha_mismatch"), release: release)
                 return
             }
 
@@ -487,7 +487,7 @@ public final class SelfUpdateService: ObservableObject {
             )
             guard attach.exitCode == 0 else {
                 await cleanup()
-                state = .error(message: "无法挂载安装包 DMG，请前往 Release 页面手动安装", release: release)
+                state = .error(message: L10n.tr("self_update.mount_failed"), release: release)
                 return
             }
             mounted = true
@@ -500,13 +500,13 @@ public final class SelfUpdateService: ObservableObject {
                   let bundleId = info["CFBundleIdentifier"] as? String,
                   bundleId == SelfUpdateParser.expectedBundleIdentifier else {
                 await cleanup()
-                state = .error(message: "安装包中的应用标识校验失败，已中止替换", release: release)
+                state = .error(message: L10n.tr("self_update.bundle_mismatch"), release: release)
                 return
             }
             let mountedVersion = SelfUpdateParser.normalizeVersion((info["CFBundleShortVersionString"] as? String) ?? "")
             guard mountedVersion == release.version else {
                 await cleanup()
-                state = .error(message: "安装包内版本（\(mountedVersion)）与目标版本（\(release.version)）不一致，已中止替换", release: release)
+                state = .error(message: L10n.format("self_update.version_mismatch", mountedVersion, release.version), release: release)
                 return
             }
 
@@ -517,7 +517,7 @@ public final class SelfUpdateService: ObservableObject {
             )
             guard signVerify.exitCode == 0 else {
                 await cleanup()
-                state = .error(message: "安装包签名校验失败，已中止替换", release: release)
+                state = .error(message: L10n.tr("self_update.codesign_failed"), release: release)
                 return
             }
 
@@ -529,7 +529,7 @@ public final class SelfUpdateService: ObservableObject {
             )
             guard ditto.exitCode == 0 else {
                 await cleanup()
-                state = .error(message: "复制新版本到安装目录失败，请确认权限后重试", release: release)
+                state = .error(message: L10n.tr("self_update.copy_failed"), release: release)
                 return
             }
             _ = try? await ShellRunner.run("/usr/bin/xattr", arguments: ["-dr", "com.apple.quarantine", stagedURL.path], timeout: 15)
@@ -557,7 +557,7 @@ public final class SelfUpdateService: ObservableObject {
         } catch {
             stagedReady = false
             await cleanup()
-            state = .error(message: "更新失败：\(error.localizedDescription)", release: release)
+            state = .error(message: L10n.format("self_update.failed", error.localizedDescription), release: release)
         }
     }
 
@@ -576,7 +576,7 @@ public final class SelfUpdateService: ObservableObject {
 
     private func downloadFile(from url: URL, to destination: URL, expectedSize: Int64, release: ReleaseInfo) async throws {
         guard SelfUpdateParser.isAllowedDownloadURL(url) else {
-            throw ProviderError.commandFailed("不受信任的下载地址")
+            throw ProviderError.commandFailed(L10n.tr("self_update.untrusted_dmg"))
         }
 
         var request = URLRequest(url: url)
@@ -659,7 +659,7 @@ private final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, @
     ) {
         if totalBytesWritten > maxBytes {
             downloadTask.cancel()
-            resumeOnce(with: .failure(ProviderError.commandFailed("安装包体积超出安全限制")))
+            resumeOnce(with: .failure(ProviderError.commandFailed(L10n.tr("self_update.size_limit"))))
             return
         }
         let total = max(expectedSize, totalBytesExpectedToWrite)
@@ -678,18 +678,18 @@ private final class DownloadCoordinator: NSObject, URLSessionDownloadDelegate, @
         didFinishDownloadingTo location: URL
     ) {
         if let http = downloadTask.response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-            moveError = ProviderError.commandFailed("下载失败（HTTP \(http.statusCode)）")
+            moveError = ProviderError.commandFailed(L10n.format("self_update.download_http", http.statusCode))
             return
         }
         if let finalURL = downloadTask.response?.url, !SelfUpdateParser.isAllowedDownloadURL(finalURL) {
-            moveError = ProviderError.commandFailed("下载跳转地址不受信任")
+            moveError = ProviderError.commandFailed(L10n.tr("self_update.untrusted_redirect"))
             return
         }
         let fm = FileManager.default
         do {
             let attrs = try fm.attributesOfItem(atPath: location.path)
             if let fileSize = attrs[.size] as? Int64, fileSize > maxBytes {
-                moveError = ProviderError.commandFailed("安装包体积超出安全限制")
+                moveError = ProviderError.commandFailed(L10n.tr("self_update.size_limit"))
                 return
             }
             if fm.fileExists(atPath: destination.path) {

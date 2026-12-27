@@ -222,7 +222,7 @@ public final class NpmProvider: UpdateProvider, @unchecked Sendable {
         }
 
         let err = result.stderr.isEmpty ? result.stdout : result.stderr
-        throw ProviderError.commandFailed("npm outdated 失败 (exit \(result.exitCode)): \(err.prefix(200))")
+        throw ProviderError.commandFailed(L10n.format("npm.outdated_failed", result.exitCode, String(err.prefix(200))))
     }
 
     public func update(_ item: UpdateItem) async throws -> UpdateResult {

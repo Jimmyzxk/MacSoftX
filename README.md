@@ -2,6 +2,7 @@
   <img src="Assets/AppIcon.iconset/icon_256x256.png" width="104" height="104" alt="Macsoft X 图标" />
   <h1>Macsoft X</h1>
   <p>把 macOS 独立应用、App Store 与终端包管理器的更新收进一个菜单栏面板。</p>
+  <p><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
   <p>
     <a href="https://github.com/Jimmyzxk/MacSoftX/releases/latest"><img src="https://img.shields.io/github/v/release/Jimmyzxk/MacSoftX?style=flat-square&label=Release" alt="Latest Release" /></a>
     <img src="https://img.shields.io/badge/macOS-15%2B-111827?style=flat-square&logo=apple&logoColor=white" alt="macOS 15+" />
@@ -66,6 +67,7 @@ Macsoft X 用原生 SwiftUI（零第三方依赖）把这些通道汇总到一�
 
 ### 菜单栏与系统集成
 
+- **简体中文 / English 双语切换**：内置「跟随系统 / 简体中文 / English」，设置中切换后即时生效，时间/日期格式同步跟随所选语言。
 - 菜单栏图标按壁纸明暗自动反色（Template Icon），旁侧直接显示待更新数量。
 - 仅在出现新的待更新集合时推送通知，避免重复打扰。
 - 支持定时扫描、忽略规则（永久 / 指定天数 / 跳过本次）、开机自启、深色 / 浅色 / 跟随系统。
@@ -115,7 +117,7 @@ brew uninstall --cask macsoftx
 
 ### 方式二：下载 DMG
 
-从 [Releases](https://github.com/Jimmyzxk/MacSoftX/releases/latest) 下载 `MacsoftX-1.0.17.dmg`，打开后将 `Macsoft X.app` 拖入「应用程序」。需要 **macOS 15 或更高**（Apple Silicon / Intel）。
+从 [Releases](https://github.com/Jimmyzxk/MacSoftX/releases/latest) 下载 `MacsoftX-1.1.0.dmg`，打开后将 `Macsoft X.app` 拖入「应用程序」。需要 **macOS 15 或更高**（Apple Silicon / Intel）。
 
 ### 首次打开被 Gatekeeper 拦截
 
@@ -205,7 +207,7 @@ git clone https://github.com/Jimmyzxk/MacSoftX.git
 cd MacSoftX
 
 swift build -Xswiftc -warnings-as-errors   # 零警告构建
-swift test -Xswiftc -warnings-as-errors    # 189 项单元测试
+swift test -Xswiftc -warnings-as-errors    # 194 项单元测试（含多语言对齐校验）
 swift build -c release                     # 发布构建
 ./Scripts/make-app.sh                      # 生成 build/Macsoft X.app（ad-hoc 签名）
 ./Scripts/make-dmg.sh                      # 生成可分发 DMG

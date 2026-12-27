@@ -8,6 +8,7 @@ import AppKit
 /// - 命令只读展示 + 复制，永远不会被拼接成 shell 执行。
 public struct SoftwareInspectorView: View {
     @ObservedObject var appState: AppState
+    @ObservedObject private var languageManager = LanguageManager.shared
     let inventoryService: InventoryService?
     let payload: AppState.DetailPayload
     let onClose: (() -> Void)?
@@ -102,7 +103,7 @@ public struct SoftwareInspectorView: View {
 
     private var topBar: some View {
         HStack {
-            Text("详细信息")
+            Text(L10n.tr("inspector.title"))
                 .font(DesignSystem.Typography.groupLabel)
                 .foregroundStyle(DesignSystem.Colors.textTertiary)
             Spacer()
@@ -116,8 +117,8 @@ public struct SoftwareInspectorView: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .help("关闭详情（Esc）")
-                .accessibilityLabel("关闭详情")
+                .help(L10n.tr("inspector.close.help"))
+                .accessibilityLabel(L10n.tr("inspector.close.a11y"))
             }
         }
         .padding(.horizontal, 18)
@@ -156,9 +157,9 @@ public struct SoftwareInspectorView: View {
 
     private func scanBadges(_ item: UpdateItem) -> [InspectorBadge] {
         var badges: [InspectorBadge] = []
-        if item.isSystemComponent { badges.append(InspectorBadge(text: "系统组件", color: DesignSystem.Colors.systemBadge)) }
-        if item.needsSudo { badges.append(InspectorBadge(text: "需管理员", color: DesignSystem.Colors.warning)) }
-        if item.requiresLogin { badges.append(InspectorBadge(text: "需登录", color: DesignSystem.Colors.warning)) }
+        if item.isSystemComponent { badges.append(InspectorBadge(text: L10n.tr("status.system_component"), color: DesignSystem.Colors.systemBadge)) }
+        if item.needsSudo { badges.append(InspectorBadge(text: L10n.tr("status.needs_sudo"), color: DesignSystem.Colors.warning)) }
+        if item.requiresLogin { badges.append(InspectorBadge(text: L10n.tr("status.requires_login"), color: DesignSystem.Colors.warning)) }
         if let bump = VersionBump.between(item.currentVersion, item.latestVersion), bump != .patch {
             badges.append(InspectorBadge(text: bump.label, color: bump.color))
         }
@@ -169,7 +170,7 @@ public struct SoftwareInspectorView: View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .center, spacing: 8) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("当前")
+                    Text(L10n.tr("inspector.current"))
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textTertiary)
                     Text(item.currentVersion)
@@ -185,10 +186,10 @@ public struct SoftwareInspectorView: View {
                     .background(Circle().fill(Color.accentColor.opacity(0.12)))
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 4) {
-                    Text("最新可用")
+                    Text(L10n.tr("inspector.latest"))
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textTertiary)
-                    Text(item.latestVersion ?? "未知")
+                    Text(item.latestVersion ?? L10n.tr("common.unknown"))
                         .font(.system(size: 15, weight: .semibold, design: .monospaced))
                         .foregroundStyle(item.latestVersion == nil ? DesignSystem.Colors.textTertiary : Color.accentColor)
                         .fixedSize()
@@ -199,7 +200,7 @@ public struct SoftwareInspectorView: View {
             // 超长版本号改用两行栈式展示，避免横向裁切或挤压箭头
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("当前")
+                    Text(L10n.tr("inspector.current"))
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textTertiary)
                     Spacer(minLength: 8)
@@ -212,16 +213,16 @@ public struct SoftwareInspectorView: View {
                 }
                 DSHairline()
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("最新可用")
+                    Text(L10n.tr("inspector.latest"))
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textTertiary)
                     Spacer(minLength: 8)
-                    Text(item.latestVersion ?? "未知")
+                    Text(item.latestVersion ?? L10n.tr("common.unknown"))
                         .font(.system(size: 13, weight: .semibold, design: .monospaced))
                         .foregroundStyle(item.latestVersion == nil ? DesignSystem.Colors.textTertiary : Color.accentColor)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .help(item.latestVersion ?? "未知")
+                        .help(item.latestVersion ?? L10n.tr("common.unknown"))
                 }
             }
             .padding(14)
@@ -239,13 +240,13 @@ public struct SoftwareInspectorView: View {
 
         if item.isSystemComponent {
             noteCard(symbol: "apple.logo", tint: DesignSystem.Colors.systemBadge,
-                     title: "macOS 自带组件", detail: "随系统更新一起升级，无需单独处理。")
+                     title: L10n.tr("inspector.system.title"), detail: L10n.tr("inspector.system.detail"))
         } else if item.requiresLogin {
             noteCard(symbol: "person.crop.circle.badge.exclamationmark", tint: DesignSystem.Colors.warning,
-                     title: "需要登录 App Store", detail: "登录账户后可在 App Store 中完成更新。")
+                     title: L10n.tr("inspector.login.title"), detail: L10n.tr("inspector.login.detail"))
         } else if item.needsSudo {
             noteCard(symbol: "lock.fill", tint: DesignSystem.Colors.warning,
-                     title: "需要管理员权限", detail: "请复制下方命令，在终端中使用 sudo 自行执行。")
+                     title: L10n.tr("inspector.sudo.title"), detail: L10n.tr("inspector.sudo.detail"))
         } else {
             switch status {
             case .idle:
@@ -267,23 +268,23 @@ public struct SoftwareInspectorView: View {
                             HStack(spacing: 5) {
                                 if isAdopting {
                                     ProgressView().controlSize(.mini)
-                                    Text("正在尝试原地接管…")
+                                    Text(L10n.tr("inspector.adopting"))
                                 } else {
-                                    Label("尝试原地接管 (--adopt)", systemImage: "shippingbox")
+                                    Label(L10n.tr("inspector.adopt_button"), systemImage: "shippingbox")
                                 }
                             }
                             .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(InspectorSecondaryButtonStyle())
                         .disabled(busyElsewhere || isAdopting)
-                        .help("不退出也不重新下载，仅当本地版本与 Cask 完全一致时生效")
+                        .help(L10n.tr("inspector.adopt_help"))
                     }
 
                     if item.takesOverWithBrew, let infoURL = item.infoURL, let url = URL(string: infoURL) {
                         Button {
                             NSWorkspace.shared.open(url)
                         } label: {
-                            Label("打开下载页", systemImage: "safari")
+                            Label(L10n.tr("inspector.open_download_page"), systemImage: "safari")
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(InspectorSecondaryButtonStyle())
@@ -298,11 +299,11 @@ public struct SoftwareInspectorView: View {
                     }
 
                     if busyElsewhere {
-                        Text("另一项更新正在进行，完成后即可操作")
+                        Text(L10n.tr("inspector.busy_note"))
                             .font(DesignSystem.Typography.meta)
                             .foregroundStyle(DesignSystem.Colors.textTertiary)
                     } else if item.takesOverWithBrew {
-                        Text("默认覆盖安装新版本并退出应用；完成后由 Homebrew 接管后续升级")
+                        Text(L10n.tr("inspector.force_note"))
                             .font(DesignSystem.Typography.meta)
                             .foregroundStyle(DesignSystem.Colors.textTertiary)
                             .multilineTextAlignment(.center)
@@ -313,7 +314,7 @@ public struct SoftwareInspectorView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
-                        Text("正在更新…")
+                        Text(L10n.tr("scan.updating"))
                             .font(DesignSystem.Typography.bodyBold)
                             .foregroundStyle(DesignSystem.Colors.textPrimary)
                         Spacer()
@@ -338,14 +339,14 @@ public struct SoftwareInspectorView: View {
                 noteCard(
                     symbol: "checkmark.circle.fill",
                     tint: DesignSystem.Colors.success,
-                    title: (newVersion ?? item.latestVersion).map { "已更新至 \($0)" } ?? "已更新",
-                    detail: item.takesOverWithBrew ? "后续更新已交由 Homebrew 接管。" : "更新已完成。"
+                    title: (newVersion ?? item.latestVersion).map { L10n.format("scan.row.updated_to", $0) } ?? L10n.tr("scan.row.updated"),
+                    detail: item.takesOverWithBrew ? L10n.tr("inspector.updated_detail.adopt") : L10n.tr("inspector.updated_detail.done")
                 )
 
             case .handoff(let message):
                 // 中性交接：不是「已更新」，只说明已交给外部完成
                 noteCard(symbol: "arrow.up.forward.circle.fill", tint: DesignSystem.Colors.handoff,
-                         title: "已交给外部完成", detail: message)
+                         title: L10n.tr("inspector.handoff.title"), detail: message)
 
             case .failure(let message):
                 VStack(alignment: .leading, spacing: 10) {
@@ -353,7 +354,7 @@ public struct SoftwareInspectorView: View {
                         Image(systemName: "xmark.octagon.fill")
                             .foregroundStyle(DesignSystem.Colors.error)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("更新失败")
+                            Text(L10n.tr("inspector.update_failed"))
                                 .font(DesignSystem.Typography.bodyBold)
                                 .foregroundStyle(DesignSystem.Colors.textPrimary)
                             Text(message)
@@ -366,7 +367,7 @@ public struct SoftwareInspectorView: View {
                     Button {
                         Task { await appState.update(item) }
                     } label: {
-                        Label("重试", systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
+                        Label(L10n.tr("common.retry"), systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(InspectorSecondaryButtonStyle())
                     .disabled(busyElsewhere)
@@ -384,10 +385,10 @@ public struct SoftwareInspectorView: View {
 
     private func primaryActionTitle(_ item: UpdateItem) -> String {
         if isManualAppItem(item) {
-            if let info = item.infoURL, !info.isEmpty { return "打开下载页" }
-            return "启动并检查更新"
+            if let info = item.infoURL, !info.isEmpty { return L10n.tr("inspector.open_download_page") }
+            return L10n.tr("inspector.launch_check")
         }
-        return "更新到 \(item.latestVersion ?? "最新版")"
+        return L10n.format("inspector.update_to", item.latestVersion ?? L10n.tr("common.latest_version"))
     }
 
     private func primaryActionSymbol(_ item: UpdateItem) -> String {
@@ -399,29 +400,29 @@ public struct SoftwareInspectorView: View {
     }
 
     private func primaryActionHelp(_ item: UpdateItem) -> String {
-        if item.takesOverWithBrew { return "通过 Homebrew 下载并安装新版本" }
+        if item.takesOverWithBrew { return L10n.tr("inspector.cta.help.adopt") }
         if isManualAppItem(item) {
             if let info = item.infoURL, !info.isEmpty { return info }
-            return "将启动该应用并触发其内置更新检查"
+            return L10n.tr("inspector.cta.help.launch")
         }
-        return "通过 \(EcosystemTheme.displayName(for: item.providerId)) 升级"
+        return L10n.format("inspector.cta.help.provider", EcosystemTheme.displayName(for: item.providerId))
     }
 
     // MARK: - 清单软件
 
     private func inventoryBadges(_ item: InventoryItem, updatable: Bool) -> [InspectorBadge] {
         var badges: [InspectorBadge] = []
-        if item.status == .unmanaged { badges.append(InspectorBadge(text: "手动安装", color: DesignSystem.Colors.warning)) }
-        if updatable { badges.append(InspectorBadge(text: "可更新", color: Color.accentColor)) }
+        if item.status == .unmanaged { badges.append(InspectorBadge(text: L10n.tr("status.manual_install"), color: DesignSystem.Colors.warning)) }
+        if updatable { badges.append(InspectorBadge(text: L10n.tr("status.updatable"), color: Color.accentColor)) }
         return badges
     }
 
     private func inventoryFacts(_ item: InventoryItem) -> [InspectorFact] {
         var facts = [
-            InspectorFact(label: "已安装版本", value: item.version, monospaced: true),
-            InspectorFact(label: "类型", value: item.kind == .app ? "应用" : "命令行工具", monospaced: false),
-            InspectorFact(label: "来源", value: item.sourceDisplayName, monospaced: false),
-            InspectorFact(label: "管理方式", value: item.status == .managed ? "由 \(item.sourceDisplayName) 管理" : "自带更新器 / 手动安装", monospaced: false),
+            InspectorFact(label: L10n.tr("inspector.fact.installed_version"), value: item.version, monospaced: true),
+            InspectorFact(label: L10n.tr("inspector.fact.kind"), value: L10n.tr(item.kind == .app ? "kind.app" : "kind.cli_tool"), monospaced: false),
+            InspectorFact(label: L10n.tr("inspector.fact.source"), value: item.localizedSourceDisplayName, monospaced: false),
+            InspectorFact(label: L10n.tr("inspector.fact.management"), value: item.status == .managed ? L10n.format("inspector.fact.managed_by", item.localizedSourceDisplayName) : L10n.tr("inspector.fact.self_managed"), monospaced: false),
         ]
         if let bundleId = item.bundleId {
             facts.append(InspectorFact(label: "Bundle ID", value: bundleId, monospaced: true))
@@ -439,7 +440,7 @@ public struct SoftwareInspectorView: View {
             kind: nil,
             softwareKind: item.kind,
             sourceId: item.sourceId,
-            sourceName: item.sourceDisplayName,
+            sourceName: item.localizedSourceDisplayName,
             path: item.path,
             badges: inventoryBadges(item, updatable: caskItem != nil)
         )
@@ -450,8 +451,8 @@ public struct SoftwareInspectorView: View {
             noteCard(
                 symbol: "checkmark.circle.fill",
                 tint: DesignSystem.Colors.success,
-                title: "已由 Homebrew 接管",
-                detail: outcome.message ?? "后续可通过 Homebrew 统一升级与卸载。"
+                title: L10n.tr("inspector.adopted.title"),
+                detail: outcome.message ?? L10n.tr("inspector.adopted.detail")
             )
         } else if item.status == .unmanaged && item.kind == .app {
             homebrewTakeoverSection(for: item, failedOutcome: matchedOutcome)
@@ -462,11 +463,11 @@ public struct SoftwareInspectorView: View {
                 Button {
                     NSWorkspace.shared.open(url)
                 } label: {
-                    Label("打开下载页", systemImage: "safari").frame(maxWidth: .infinity)
+                    Label(L10n.tr("inspector.open_download_page"), systemImage: "safari").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(InspectorSecondaryButtonStyle())
                 .help(infoURL)
-                Text("检测到新版本 \(caskItem.latestVersion ?? "")")
+                Text(L10n.format("inspector.cask_new_version", caskItem.latestVersion ?? ""))
                     .font(DesignSystem.Typography.meta)
                     .foregroundStyle(DesignSystem.Colors.textTertiary)
             }
@@ -475,7 +476,7 @@ public struct SoftwareInspectorView: View {
                 Button {
                     NSWorkspace.shared.open(URL(fileURLWithPath: path))
                 } label: {
-                    Label("启动并检查更新", systemImage: "arrow.up.forward.app").frame(maxWidth: .infinity)
+                    Label(L10n.tr("inspector.launch_check"), systemImage: "arrow.up.forward.app").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(InspectorSecondaryButtonStyle())
             }
@@ -483,18 +484,18 @@ public struct SoftwareInspectorView: View {
             noteCard(
                 symbol: "terminal.fill",
                 tint: EcosystemTheme.color(for: "local-cli"),
-                title: "本地独立安装 CLI",
-                detail: "此命令行工具由官方安装器或脚本独立安装，Macsoft X 暂不代查或自动替换其版本，请在终端使用其自带更新命令维护。"
+                title: L10n.tr("inspector.local_cli.title"),
+                detail: L10n.tr("inspector.local_cli.detail")
             )
         } else if item.status == .unmanaged {
             noteCard(symbol: "hand.raised.fill", tint: DesignSystem.Colors.warning,
-                     title: "由应用自己管理更新",
-                     detail: "Macsoft X 无法代查此类应用的新版本，可启动它并使用其内置的「检查更新」。")
+                     title: L10n.tr("inspector.self_updater.title"),
+                     detail: L10n.tr("inspector.self_updater.detail"))
             if let path = item.path {
                 Button {
                     NSWorkspace.shared.open(URL(fileURLWithPath: path))
                 } label: {
-                    Label("启动并检查更新", systemImage: "arrow.up.forward.app").frame(maxWidth: .infinity)
+                    Label(L10n.tr("inspector.launch_check"), systemImage: "arrow.up.forward.app").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(InspectorSecondaryButtonStyle())
             }
@@ -517,22 +518,22 @@ public struct SoftwareInspectorView: View {
             noteCard(
                 symbol: "shippingbox",
                 tint: DesignSystem.Colors.textSecondary,
-                title: "未检测到 Homebrew",
-                detail: "安装 Homebrew 后，可将此应用交由 brew 统一接管更新与卸载。"
+                title: L10n.tr("inspector.no_brew.title"),
+                detail: L10n.tr("inspector.no_brew.detail")
             )
         } else if let path = item.path, !CaskVersionChecker.isAllowedPath(path) {
             noteCard(
                 symbol: "folder.badge.questionmark",
                 tint: DesignSystem.Colors.textSecondary,
-                title: "暂不支持接管此位置",
-                detail: "仅支持将位于 /Applications 或 ~/Applications 的应用交由 Homebrew 接管。"
+                title: L10n.tr("inspector.unsupported_path.title"),
+                detail: L10n.tr("inspector.unsupported_path.detail")
             )
         } else {
             switch caskLookupState {
             case .idle, .loading:
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.mini)
-                    Text("正在检查对应的 Homebrew Cask…")
+                    Text(L10n.tr("inspector.checking_cask"))
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textSecondary)
                     Spacer(minLength: 0)
@@ -549,7 +550,7 @@ public struct SoftwareInspectorView: View {
                         Image(systemName: "shippingbox.fill")
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Color.accentColor)
-                        Text(match.isPkgInstaller ? "可由 Homebrew 接管 (.pkg)" : "可由 Homebrew 接管")
+                        Text(match.isPkgInstaller ? L10n.tr("inspector.can_adopt_pkg") : L10n.tr("inspector.can_adopt"))
                             .font(DesignSystem.Typography.bodyBold)
                             .foregroundStyle(DesignSystem.Colors.textPrimary)
                         Spacer(minLength: 4)
@@ -558,12 +559,12 @@ public struct SoftwareInspectorView: View {
 
                     HStack(spacing: 6) {
                         if isOutdated {
-                            Text("检测到 Cask 新版本：")
+                            Text(L10n.tr("inspector.cask_detected"))
                                 .font(DesignSystem.Typography.meta)
                                 .foregroundStyle(DesignSystem.Colors.textSecondary)
                             DSVersionTransition(current: item.version, latest: match.latestVersion, compressIfNeeded: true)
                         } else {
-                            Text("本地 \(item.version) · Cask \(match.latestVersion)")
+                            Text(L10n.format("inspector.local_vs_cask", item.version, match.latestVersion))
                                 .font(DesignSystem.Typography.meta)
                                 .monospacedDigit()
                                 .foregroundStyle(DesignSystem.Colors.textSecondary)
@@ -572,12 +573,12 @@ public struct SoftwareInspectorView: View {
                     }
 
                     if match.isPkgInstaller {
-                        Text("此 Cask 为 .pkg 安装包，不支持 --adopt 原地接管；且安装时通常需要管理员密码，推荐复制下方命令在终端执行。")
+                        Text(L10n.tr("inspector.pkg_note"))
                             .font(DesignSystem.Typography.meta)
                             .foregroundStyle(DesignSystem.Colors.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     } else {
-                        Picker("接管方式", selection: $selectedInstallMode) {
+                        Picker(L10n.tr("inspector.install_mode"), selection: $selectedInstallMode) {
                             ForEach(CaskInstallMode.allCases) { mode in
                                 Text(mode.shortLabel).tag(mode)
                             }
@@ -592,7 +593,7 @@ public struct SoftwareInspectorView: View {
                             .fixedSize(horizontal: false, vertical: true)
 
                         if selectedInstallMode == .adopt && versionsDiffer {
-                            Text("注意：当前本地版本（\(item.version)）与 Cask（\(match.latestVersion)）不一致，--adopt 通常会失败，建议改用「覆盖安装（--force）」。")
+                            Text(L10n.format("inspector.version_mismatch", item.version, match.latestVersion))
                                 .font(DesignSystem.Typography.meta)
                                 .foregroundStyle(DesignSystem.Colors.warning)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -624,7 +625,7 @@ public struct SoftwareInspectorView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                                 .textSelection(.enabled)
                             if !match.isPkgInstaller && selectedInstallMode == .adopt {
-                                Button("改用覆盖安装 (--force)") {
+                                Button(L10n.tr("inspector.switch_force")) {
                                     selectedInstallMode = .force
                                 }
                                 .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
@@ -638,10 +639,10 @@ public struct SoftwareInspectorView: View {
                         HStack(spacing: 6) {
                             if isAdopting {
                                 ProgressView().controlSize(.mini).tint(.white)
-                                Text(effectiveMode == .adopt ? "正在原地接管…" : "正在覆盖安装…")
+                                Text(effectiveMode == .adopt ? L10n.tr("inspector.adopting") : L10n.tr("inspector.installing_force"))
                             } else {
                                 Label(
-                                    effectiveMode == .adopt ? "原地接管" : "覆盖安装并接管",
+                                    effectiveMode == .adopt ? L10n.tr("inspector.adopt_action") : L10n.tr("inspector.force_action"),
                                     systemImage: effectiveMode == .adopt ? "shippingbox" : "arrow.down.circle.fill"
                                 )
                             }
@@ -658,8 +659,8 @@ public struct SoftwareInspectorView: View {
                 noteCard(
                     symbol: "hand.raised.fill",
                     tint: DesignSystem.Colors.warning,
-                    title: "由应用自己管理更新",
-                    detail: "未在 Homebrew Cask 中找到同名匹配项，可启动它并使用其内置的「检查更新」。"
+                    title: L10n.tr("inspector.self_updater.title"),
+                    detail: L10n.tr("inspector.no_cask_match")
                 )
 
             case .failed(let detail):
@@ -667,10 +668,10 @@ public struct SoftwareInspectorView: View {
                     noteCard(
                         symbol: "wifi.exclamationmark",
                         tint: DesignSystem.Colors.warning,
-                        title: "查询 Homebrew Cask 失败",
+                        title: L10n.tr("inspector.cask_query_failed"),
                         detail: detail
                     )
-                    Button("重试查询") {
+                    Button(L10n.tr("inspector.retry_query")) {
                         Task { await loadCaskCandidateIfNeeded(force: true) }
                     }
                     .buttonStyle(InspectorSecondaryButtonStyle())
@@ -764,7 +765,7 @@ public struct SoftwareInspectorView: View {
                 }
                 await appState.reloadAll()
             } else {
-                scanAdoptMessage = result.message ?? "原地接管失败，请改用上方覆盖安装"
+                scanAdoptMessage = result.message ?? L10n.tr("inspector.adopt_failed_fallback")
             }
         } catch {
             scanAdoptMessage = error.localizedDescription
@@ -854,7 +855,7 @@ public struct SoftwareInspectorView: View {
 
     private func commandCard(_ command: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            sectionLabel("等效命令", trailing: "只读 · 仅供参考")
+            sectionLabel(L10n.tr("inspector.command"), trailing: L10n.tr("inspector.command.readonly"))
             HStack(alignment: .top, spacing: 8) {
                 Text("$")
                     .font(DesignSystem.Typography.versionMedium)
@@ -880,7 +881,7 @@ public struct SoftwareInspectorView: View {
 
     private func pathCard(_ path: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            sectionLabel("位置", trailing: nil)
+            sectionLabel(L10n.tr("inspector.location"), trailing: nil)
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "folder.fill")
                     .font(.system(size: 11))
@@ -910,7 +911,7 @@ public struct SoftwareInspectorView: View {
                 Button {
                     NSWorkspace.shared.selectFile(path, inFileViewerRootedAtPath: "")
                 } label: {
-                    Label("在 Finder 显示", systemImage: "folder").frame(maxWidth: .infinity)
+                    Label(L10n.tr("common.reveal_in_finder_short"), systemImage: "folder").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(InspectorSecondaryButtonStyle())
             }
@@ -918,7 +919,7 @@ public struct SoftwareInspectorView: View {
                 copy(name)
                 flash($copiedName)
             } label: {
-                Label(copiedName ? "已复制" : "复制名称", systemImage: copiedName ? "checkmark" : "doc.on.doc")
+                Label(copiedName ? L10n.tr("common.copied") : L10n.tr("common.copy_name"), systemImage: copiedName ? "checkmark" : "doc.on.doc")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(InspectorSecondaryButtonStyle())
@@ -927,13 +928,13 @@ public struct SoftwareInspectorView: View {
 
     private func ignoreMenu(_ item: UpdateItem) -> some View {
         Menu {
-            Button("跳过本次") { appState.skipOnce(item: item) }
-            Button("稍后 7 天") { appState.ignore(item: item, scope: .until, durationDays: 7) }
-            Button("稍后 30 天") { appState.ignore(item: item, scope: .until, durationDays: 30) }
+            Button(L10n.tr("common.skip_once")) { appState.skipOnce(item: item) }
+            Button(L10n.tr("common.snooze_7d")) { appState.ignore(item: item, scope: .until, durationDays: 7) }
+            Button(L10n.tr("common.snooze_30d")) { appState.ignore(item: item, scope: .until, durationDays: 30) }
             Divider()
-            Button("永久忽略") { appState.ignore(item: item, scope: .forever) }
+            Button(L10n.tr("common.ignore_forever")) { appState.ignore(item: item, scope: .forever) }
         } label: {
-            Label("忽略此项…", systemImage: "eye.slash")
+            Label(L10n.tr("common.ignore_item_ellipsis"), systemImage: "eye.slash")
                 .font(DesignSystem.Typography.meta.weight(.medium))
                 .foregroundStyle(DesignSystem.Colors.textSecondary)
         }
@@ -967,7 +968,7 @@ public struct SoftwareInspectorView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(copied ? "已复制" : "复制")
+        .help(copied ? L10n.tr("common.copied") : L10n.tr("common.copy"))
     }
 
     private func copy(_ text: String) {

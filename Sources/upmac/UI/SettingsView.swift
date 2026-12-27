@@ -7,6 +7,7 @@ import ServiceManagement
 /// 不可用或受限的状态一律就地说明原因。
 public struct SettingsView: View {
     @ObservedObject private var appearanceManager = AppearanceManager.shared
+    @ObservedObject private var languageManager = LanguageManager.shared
     @StateObject private var launchHelper = LaunchAtLoginHelper()
     @StateObject private var extraDirsHelper = ExtraScanDirsHelper()
     @State private var copiedMasCommand: Bool = false
@@ -20,7 +21,7 @@ public struct SettingsView: View {
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                if let error = appState.persistenceError ?? appearanceManager.saveError {
+                if let error = appState.persistenceError ?? appearanceManager.saveError ?? languageManager.saveError {
                     persistenceBanner(error)
                 }
                 appearanceSection
@@ -39,24 +40,24 @@ public struct SettingsView: View {
         }
         .background(DesignSystem.Colors.canvas)
         .frame(minWidth: 460, idealWidth: 480, maxWidth: 560, minHeight: 540, idealHeight: 640)
-        .alert("安装 mas 命令行工具", isPresented: $masInstaller.showConfirmDialog) {
-            Button("开始安装") {
+        .alert(L10n.tr("settings.mas.alert.title"), isPresented: $masInstaller.showConfirmDialog) {
+            Button(L10n.tr("settings.mas.alert.start")) {
                 Task {
                     await masInstaller.runInstall(appState: appState)
                 }
             }
-            Button("取消", role: .cancel) {}
+            Button(L10n.tr("common.cancel"), role: .cancel) {}
         } message: {
-            Text("将通过 Homebrew 执行安装：\nbrew install mas\n\n安装完成后，Mac App Store 来源将自动接入更新扫描。")
+            Text(L10n.tr("settings.mas.alert.message"))
         }
-        .alert("mas 安装提示", isPresented: Binding(
+        .alert(L10n.tr("settings.mas.alert.status_title"), isPresented: Binding(
             get: { masInstaller.errorMessage != nil || masInstaller.successMessage != nil },
             set: { _ in
                 masInstaller.errorMessage = nil
                 masInstaller.successMessage = nil
             }
         )) {
-            Button("好") {}
+            Button(L10n.tr("common.ok")) {}
         } message: {
             if let err = masInstaller.errorMessage {
                 Text(err)
@@ -83,11 +84,22 @@ public struct SettingsView: View {
     }
 
     private var appearanceSection: some View {
-        SettingsSection(title: "外观", systemImage: "circle.lefthalf.filled") {
-            SettingsRow(title: "外观模式", subtitle: "立即应用于主窗、菜单栏面板、详情与设置窗口") {
-                Picker("外观模式", selection: $appearanceManager.appearance) {
+        SettingsSection(title: L10n.tr("settings.section.appearance"), systemImage: "circle.lefthalf.filled") {
+            SettingsRow(title: L10n.tr("settings.appearance.title"), subtitle: L10n.tr("settings.appearance.subtitle")) {
+                Picker(L10n.tr("settings.appearance.title"), selection: $appearanceManager.appearance) {
                     ForEach(AppAppearance.allCases) { mode in
                         Text(mode.displayName).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+            }
+            DSHairline(leadingInset: SettingsMetrics.rowPadding)
+            SettingsRow(title: L10n.tr("settings.language.title"), subtitle: L10n.tr("settings.language.subtitle")) {
+                Picker(L10n.tr("settings.language.title"), selection: $languageManager.language) {
+                    ForEach(AppLanguage.allCases) { lang in
+                        Text(lang.displayName).tag(lang)
                     }
                 }
                 .pickerStyle(.segmented)
@@ -98,9 +110,9 @@ public struct SettingsView: View {
     }
 
     private var launchSection: some View {
-        SettingsSection(title: "启动项", systemImage: "power") {
-            SettingsRow(title: "登录时自动启动 Macsoft X", subtitle: nil) {
-                Toggle("登录时自动启动 Macsoft X", isOn: Binding(
+        SettingsSection(title: L10n.tr("settings.section.launch"), systemImage: "power") {
+            SettingsRow(title: L10n.tr("settings.launch.title"), subtitle: nil) {
+                Toggle(L10n.tr("settings.launch.title"), isOn: Binding(
                     get: { launchHelper.isEnabled },
                     set: { launchHelper.toggle(enable: $0) }
                 ))
@@ -120,25 +132,25 @@ public struct SettingsView: View {
     }
 
     private var scanSection: some View {
-        SettingsSection(title: "扫描", systemImage: "clock.arrow.circlepath") {
+        SettingsSection(title: L10n.tr("settings.section.scan"), systemImage: "clock.arrow.circlepath") {
             VStack(alignment: .leading, spacing: 8) {
-                Text("自动扫描频率")
+                Text(L10n.tr("settings.scan.frequency"))
                     .font(DesignSystem.Typography.bodyMedium)
                     .foregroundStyle(DesignSystem.Colors.textPrimary)
-                Picker("自动扫描间隔", selection: Binding(
+                Picker(L10n.tr("settings.scan.frequency"), selection: Binding(
                     get: { appState.scanIntervalMinutes },
                     set: { appState.updateScanInterval(minutes: $0) }
                 )) {
-                    Text("关闭").tag(0)
-                    Text("1 小时").tag(60)
-                    Text("6 小时").tag(360)
-                    Text("12 小时").tag(720)
-                    Text("每天").tag(1440)
+                    Text(L10n.tr("settings.scan.interval.off")).tag(0)
+                    Text(L10n.tr("settings.scan.interval.1h")).tag(60)
+                    Text(L10n.tr("settings.scan.interval.6h")).tag(360)
+                    Text(L10n.tr("settings.scan.interval.12h")).tag(720)
+                    Text(L10n.tr("settings.scan.interval.daily")).tag(1440)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .frame(maxWidth: .infinity)
-                Text("修改后立即生效；选择「关闭」则仅在点击立即扫描时检查")
+                Text(L10n.tr("settings.scan.hint"))
                     .font(DesignSystem.Typography.meta)
                     .foregroundStyle(DesignSystem.Colors.textTertiary)
             }
@@ -147,9 +159,9 @@ public struct SettingsView: View {
     }
 
     private var scanScopeSection: some View {
-        SettingsSection(title: "扫描范围", systemImage: "folder") {
+        SettingsSection(title: L10n.tr("settings.section.scope"), systemImage: "folder") {
             VStack(alignment: .leading, spacing: 10) {
-                Text("除 /Applications 与 ~/Applications 外，还会扫描以下目录中的应用（默认不自动扫描外置盘，避免触发系统「可移除宗卷」权限弹窗；如需扫描请在此手动添加）：")
+                Text(L10n.tr("settings.scope.description"))
                     .font(DesignSystem.Typography.meta)
                     .foregroundStyle(DesignSystem.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -159,7 +171,7 @@ public struct SettingsView: View {
                 }
 
                 if extraDirsHelper.extraScanDirs.isEmpty {
-                    Text("未配置额外扫描目录")
+                    Text(L10n.tr("settings.scope.empty"))
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textTertiary)
                         .frame(maxWidth: .infinity)
@@ -193,8 +205,8 @@ public struct SettingsView: View {
                                         .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
-                                .help("从扫描范围中移除此目录（不会删除任何文件）")
-                                .accessibilityLabel("移除目录 \(dir)")
+                                .help(L10n.tr("settings.scope.remove.help"))
+                                .accessibilityLabel(L10n.format("settings.scope.remove.a11y", dir))
                             }
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
@@ -207,14 +219,14 @@ public struct SettingsView: View {
                 }
 
                 HStack {
-                    Text("修改后将在下次扫描生效")
+                    Text(L10n.tr("settings.scope.hint"))
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textTertiary)
                     Spacer()
                     Button {
                         selectFolder()
                     } label: {
-                        Label("添加目录…", systemImage: "plus")
+                        Label(L10n.tr("settings.scope.add"), systemImage: "plus")
                     }
                     .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
                 }
@@ -224,9 +236,9 @@ public struct SettingsView: View {
     }
 
     private var notificationSection: some View {
-        SettingsSection(title: "通知", systemImage: "bell.badge") {
-            SettingsRow(title: "发现更新时通知我", subtitle: "扫描发现新的待更新软件时发送系统通知") {
-                Toggle("发现更新时通知我", isOn: Binding(
+        SettingsSection(title: L10n.tr("settings.section.notifications"), systemImage: "bell.badge") {
+            SettingsRow(title: L10n.tr("settings.notifications.title"), subtitle: L10n.tr("settings.notifications.subtitle")) {
+                Toggle(L10n.tr("settings.notifications.title"), isOn: Binding(
                     get: { appState.notificationsEnabled },
                     set: { appState.updateNotificationsEnabled($0) }
                 ))
@@ -236,13 +248,13 @@ public struct SettingsView: View {
             }
             DSHairline(leadingInset: SettingsMetrics.rowPadding)
             HStack(spacing: 8) {
-                Text("系统权限")
+                Text(L10n.tr("settings.notifications.permission"))
                     .font(DesignSystem.Typography.meta)
                     .foregroundStyle(DesignSystem.Colors.textSecondary)
                 SettingsStatusLine(symbol: notificationStatusIcon, text: notificationStatusText, tint: notificationStatusColor)
                 Spacer()
                 if appState.notificationAuthStatus == .denied {
-                    Button("前往系统设置") {
+                    Button(L10n.tr("settings.notifications.open_system")) {
                         appState.openNotificationSettings()
                     }
                     .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
@@ -254,17 +266,17 @@ public struct SettingsView: View {
     }
 
     private var masSection: some View {
-        SettingsSection(title: "包管理器增强", systemImage: "shippingbox") {
+        SettingsSection(title: L10n.tr("settings.section.mas"), systemImage: "shippingbox") {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: "app.badge.checkmark")
                         .font(.system(size: 16))
                         .foregroundStyle(DesignSystem.Colors.accent)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Mac App Store (mas) 命令行未安装")
+                        Text(L10n.tr("settings.mas.missing_title"))
                             .font(DesignSystem.Typography.bodyMedium)
                             .foregroundStyle(DesignSystem.Colors.textPrimary)
-                        Text("安装 mas 后可自动识别并管理 App Store 应用的更新")
+                        Text(L10n.tr("settings.mas.missing_sub"))
                             .font(DesignSystem.Typography.meta)
                             .foregroundStyle(DesignSystem.Colors.textSecondary)
                     }
@@ -283,7 +295,7 @@ public struct SettingsView: View {
                                 .fill(DesignSystem.Colors.field)
                         )
                     Spacer()
-                    Button(copiedMasCommand ? "已复制" : "复制命令") {
+                    Button(copiedMasCommand ? L10n.tr("common.copied") : L10n.tr("common.copy_command")) {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString("brew install mas", forType: .string)
                         copiedMasCommand = true
@@ -299,10 +311,10 @@ public struct SettingsView: View {
                         if masInstaller.isInstalling {
                             HStack(spacing: 4) {
                                 ProgressView().controlSize(.mini)
-                                Text("安装中…")
+                                Text(L10n.tr("common.installing"))
                             }
                         } else {
-                            Text("安装 mas")
+                            Text(L10n.tr("scan.mas.install_button"))
                         }
                     }
                     .buttonStyle(DSCapsuleButtonStyle(kind: .prominent))
@@ -314,12 +326,12 @@ public struct SettingsView: View {
     }
 
     private var aboutSection: some View {
-        SettingsSection(title: "关于与更新", systemImage: "info.circle") {
+        SettingsSection(title: L10n.tr("settings.section.about"), systemImage: "info.circle") {
             HStack(spacing: 14) {
                 BrandAppIconView(size: 52)
                 VStack(alignment: .leading, spacing: 3) {
                     BrandWordmark(fontSize: 16)
-                    Text("软件更新中心 · 当前版本 \(AppVersion.short)")
+                    Text(L10n.format("settings.about.subtitle", AppVersion.short))
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textSecondary)
                 }
@@ -330,10 +342,10 @@ public struct SettingsView: View {
                     if case .checking = selfUpdate.state {
                         HStack(spacing: 4) {
                             ProgressView().controlSize(.mini)
-                            Text("检查中…")
+                            Text(L10n.tr("settings.about.checking"))
                         }
                     } else {
-                        Text("检查更新")
+                        Text(L10n.tr("common.check_updates"))
                     }
                 }
                 .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
@@ -357,7 +369,7 @@ public struct SettingsView: View {
                         .truncationMode(.middle)
                         .textSelection(.enabled)
                     Spacer(minLength: 8)
-                    Button(copiedBrewInstallCommand ? "已复制" : "复制") {
+                    Button(copiedBrewInstallCommand ? L10n.tr("common.copied") : L10n.tr("common.copy")) {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString("brew install --cask jimmyzxk/tap/macsoftx", forType: .string)
                         copiedBrewInstallCommand = true
@@ -377,21 +389,21 @@ public struct SettingsView: View {
                 Button {
                     NSWorkspace.shared.open(URL(string: "https://github.com/Jimmyzxk/MacSoftX")!)
                 } label: {
-                    Label("GitHub 仓库", systemImage: "chevron.left.forwardslash.chevron.right")
+                    Label(L10n.tr("settings.about.github"), systemImage: "chevron.left.forwardslash.chevron.right")
                 }
                 .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
 
                 Button {
                     NSWorkspace.shared.open(URL(string: "https://github.com/Jimmyzxk/MacSoftX/releases")!)
                 } label: {
-                    Label("更新日志", systemImage: "clock.arrow.circlepath")
+                    Label(L10n.tr("settings.about.changelog"), systemImage: "clock.arrow.circlepath")
                 }
                 .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
 
                 Button {
                     NSWorkspace.shared.open(URL(string: "https://github.com/Jimmyzxk/MacSoftX/issues")!)
                 } label: {
-                    Label("问题反馈", systemImage: "bubble.left")
+                    Label(L10n.tr("settings.about.issues"), systemImage: "bubble.left")
                 }
                 .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
 
@@ -400,7 +412,7 @@ public struct SettingsView: View {
             .padding(.horizontal, SettingsMetrics.rowPadding)
             .padding(.top, 10)
 
-            Text("MIT 协议 · © 2026 Jimmyzxk")
+            Text(L10n.tr("settings.about.license"))
                 .font(DesignSystem.Typography.meta)
                 .foregroundStyle(DesignSystem.Colors.textTertiary)
                 .padding(.horizontal, SettingsMetrics.rowPadding)
@@ -418,7 +430,7 @@ public struct SettingsView: View {
         case .checking:
             HStack(spacing: 8) {
                 ProgressView().controlSize(.mini)
-                Text("正在从 GitHub Releases 检查新版本…")
+                Text(L10n.tr("settings.update.checking_remote"))
                     .font(DesignSystem.Typography.meta)
                     .foregroundStyle(DesignSystem.Colors.textSecondary)
             }
@@ -428,7 +440,7 @@ public struct SettingsView: View {
         case .upToDate(let checkedAt):
             SettingsStatusLine(
                 symbol: "checkmark.circle.fill",
-                text: "已是最新版本（检查于 \(checkedAt.formatted(date: .omitted, time: .shortened))）",
+                text: L10n.format("settings.update.up_to_date", L10n.formatShortTime(checkedAt)),
                 tint: DesignSystem.Colors.success
             )
             .padding(.horizontal, SettingsMetrics.rowPadding)
@@ -450,38 +462,38 @@ public struct SettingsView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "arrow.down.circle.fill")
                         .foregroundStyle(Color.accentColor)
-                    Text("发现新版本 v\(release.version)")
+                    Text(L10n.format("settings.update.found", release.version))
                         .font(DesignSystem.Typography.bodyBold)
                         .foregroundStyle(DesignSystem.Colors.textPrimary)
                         .lineLimit(1)
                     Spacer(minLength: 8)
                     if isBrewManaged {
-                        DSBadge(neutral: "Homebrew 托管", dotColor: EcosystemTheme.color(for: "brew-cask"))
+                        DSBadge(neutral: L10n.tr("settings.update.brew_managed"), dotColor: EcosystemTheme.color(for: "brew-cask"))
                             .fixedSize()
                     }
                 }
                 if case .unsupported(let reason) = eligibility {
                     SettingsStatusLine(symbol: "info.circle", text: reason, tint: DesignSystem.Colors.warning)
                 } else if isBrewManaged {
-                    Text("当前由 Homebrew 安装，将退出后执行 brew upgrade --cask \(SelfUpdateService.homebrewTapTarget) 并自动重启，避免版本记录不一致")
+                    Text(L10n.format("settings.update.brew_note", SelfUpdateService.homebrewTapTarget))
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 } else if release.sha256 == nil {
-                    SettingsStatusLine(symbol: "exclamationmark.triangle.fill", text: "未检测到 SHA256 校验值，请前往 Release 页面手动下载", tint: DesignSystem.Colors.warning)
+                    SettingsStatusLine(symbol: "exclamationmark.triangle.fill", text: L10n.tr("settings.update.no_sha"), tint: DesignSystem.Colors.warning)
                 } else {
-                    Text("下载后自动校验 SHA256 与签名，完成后原子替换并重启应用")
+                    Text(L10n.tr("settings.update.dmg_note"))
                         .font(DesignSystem.Typography.meta)
                         .foregroundStyle(DesignSystem.Colors.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 HStack(spacing: 8) {
                     Spacer(minLength: 0)
-                    Button("查看说明") {
+                    Button(L10n.tr("settings.update.notes")) {
                         NSWorkspace.shared.open(release.htmlURL)
                     }
                     .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
-                    Button(isBrewManaged ? "通过 Homebrew 更新" : "一键更新并重启") {
+                    Button(isBrewManaged ? L10n.tr("settings.update.action.brew") : L10n.tr("settings.update.action.dmg")) {
                         Task { await selfUpdate.downloadAndInstall(release, appState: appState) }
                     }
                     .buttonStyle(DSCapsuleButtonStyle(kind: .prominent))
@@ -496,7 +508,7 @@ public struct SettingsView: View {
         case .downloading(let release, let progress):
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text("正在下载 Macsoft X v\(release.version)…")
+                    Text(L10n.format("settings.update.downloading", release.version))
                         .font(DesignSystem.Typography.meta.weight(.medium))
                         .foregroundStyle(DesignSystem.Colors.textPrimary)
                     Spacer()
@@ -514,7 +526,7 @@ public struct SettingsView: View {
         case .verifying(let release):
             HStack(spacing: 8) {
                 ProgressView().controlSize(.mini)
-                Text("正在校验 v\(release.version) 安装包 SHA256…")
+                Text(L10n.format("settings.update.verifying", release.version))
                     .font(DesignSystem.Typography.meta)
                     .foregroundStyle(DesignSystem.Colors.textSecondary)
             }
@@ -530,8 +542,8 @@ public struct SettingsView: View {
                 ProgressView().controlSize(.mini)
                     .padding(.top, 2)
                 Text(isBrewManaged
-                     ? "正在退出并通过 Homebrew 更新 v\(release.version)，完成后自动重启…"
-                     : "正在校验签名并准备重启安装 v\(release.version)…")
+                     ? L10n.format("settings.update.installing.brew", release.version)
+                     : L10n.format("settings.update.installing.dmg", release.version))
                     .font(DesignSystem.Typography.meta)
                     .foregroundStyle(DesignSystem.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -544,16 +556,16 @@ public struct SettingsView: View {
                 SettingsStatusLine(symbol: "exclamationmark.triangle.fill", text: message, tint: DesignSystem.Colors.error)
                 HStack(spacing: 8) {
                     if let release {
-                        Button("重试更新") {
+                        Button(L10n.tr("settings.update.retry")) {
                             Task { await selfUpdate.downloadAndInstall(release, appState: appState) }
                         }
                         .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
-                        Button("打开 Release 页面") {
+                        Button(L10n.tr("settings.update.open_release")) {
                             NSWorkspace.shared.open(release.htmlURL)
                         }
                         .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
                     } else {
-                        Button("重试检查") {
+                        Button(L10n.tr("settings.update.retry_check")) {
                             Task { await selfUpdate.checkForUpdates(silent: false) }
                         }
                         .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
@@ -569,12 +581,12 @@ public struct SettingsView: View {
 
     private var notificationStatusText: String {
         switch appState.notificationAuthStatus {
-        case .authorized: return "已授权"
-        case .denied: return "已拒绝"
-        case .notDetermined: return "未授权"
-        case .provisional: return "临时授权"
-        case .ephemeral: return "临时"
-        @unknown default: return "未知"
+        case .authorized: return L10n.tr("settings.notifications.auth.authorized")
+        case .denied: return L10n.tr("settings.notifications.auth.denied")
+        case .notDetermined: return L10n.tr("settings.notifications.auth.not_determined")
+        case .provisional: return L10n.tr("settings.notifications.auth.provisional")
+        case .ephemeral: return L10n.tr("settings.notifications.auth.ephemeral")
+        @unknown default: return L10n.tr("settings.notifications.auth.unknown")
         }
     }
 
@@ -600,8 +612,8 @@ public struct SettingsView: View {
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = false
-        panel.prompt = "选择"
-        panel.message = "选择包含 macOS 应用 (.app) 的自定义目录"
+        panel.prompt = L10n.tr("settings.scope.panel.prompt")
+        panel.message = L10n.tr("settings.scope.panel.message")
 
         if panel.runModal() == .OK, let url = panel.url {
             extraDirsHelper.addDir(url.path)
@@ -711,27 +723,27 @@ private final class LaunchAtLoginHelper: ObservableObject {
         switch status {
         case .enabled:
             isEnabled = true
-            statusText = "已启用（登录时自动在后台启动）"
+            statusText = L10n.tr("settings.launch.enabled")
             statusColor = DesignSystem.Colors.success
             statusIcon = "checkmark.circle.fill"
         case .notRegistered:
             isEnabled = false
-            statusText = "未启用"
+            statusText = L10n.tr("settings.launch.disabled")
             statusColor = DesignSystem.Colors.textSecondary
             statusIcon = "minus.circle"
         case .requiresApproval:
             isEnabled = false
-            statusText = "需在系统设置 > 通用 > 登录项中批准"
+            statusText = L10n.tr("settings.launch.approval")
             statusColor = DesignSystem.Colors.warning
             statusIcon = "exclamationmark.triangle.fill"
         case .notFound:
             isEnabled = false
-            statusText = "未找到主程序包（打包为 .app 后生效）"
+            statusText = L10n.tr("settings.launch.no_bundle")
             statusColor = DesignSystem.Colors.textTertiary
             statusIcon = "questionmark.circle"
         @unknown default:
             isEnabled = false
-            statusText = "状态未知"
+            statusText = L10n.tr("settings.launch.unknown")
             statusColor = DesignSystem.Colors.textTertiary
             statusIcon = "questionmark.circle"
         }
@@ -747,7 +759,7 @@ private final class LaunchAtLoginHelper: ObservableObject {
             }
             refresh()
         } catch {
-            errorMessage = "操作失败：\(error.localizedDescription)"
+            errorMessage = L10n.format("settings.launch.failed", error.localizedDescription)
             refresh()
         }
     }
@@ -799,7 +811,7 @@ final class ExtraScanDirsHelper: ObservableObject {
             errorMessage = nil
         case .failure(let error):
             hasChangesNotice = false
-            errorMessage = "保存目录失败：" + error.localizedDescription
+            errorMessage = L10n.format("settings.scope.save_failed", error.localizedDescription)
             loadDirs()
         }
     }

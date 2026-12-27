@@ -6,6 +6,7 @@ public struct RecommendedSoftwareView: View {
     @ObservedObject var appState: AppState
     @ObservedObject var inventoryService: InventoryService
     @ObservedObject private var installer = RecommendedInstallService.shared
+    @ObservedObject private var languageManager = LanguageManager.shared
     let searchText: String
     let onInspectInventoryItem: (InventoryItem) -> Void
 
@@ -60,11 +61,11 @@ public struct RecommendedSoftwareView: View {
                 if filteredItems.isEmpty {
                     DSEmptyStateView(
                         style: .neutral(systemImage: "magnifyingglass"),
-                        title: "没有匹配的推荐软件",
-                        subtitle: selectedCategory != nil ? "当前筛选了分类，可切回「全部」试试" : "换个关键词试试"
+                        title: L10n.tr("recommended.empty.title"),
+                        subtitle: selectedCategory != nil ? L10n.tr("recommended.empty.cat_subtitle") : L10n.tr("recommended.empty.kw_subtitle")
                     ) {
                         if selectedCategory != nil {
-                            Button("查看全部") { selectedCategory = nil }
+                            Button(L10n.tr("common.view_all")) { selectedCategory = nil }
                                 .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
                         }
                     }
@@ -73,7 +74,7 @@ public struct RecommendedSoftwareView: View {
                     ForEach(groupedSections, id: \.category) { section in
                         VStack(alignment: .leading, spacing: 0) {
                             DSGroupHeader(
-                                section.category.rawValue,
+                                section.category.displayName,
                                 count: section.items.count,
                                 systemImage: section.category.systemImage,
                                 tint: section.category.tint
@@ -124,16 +125,16 @@ public struct RecommendedSoftwareView: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(DesignSystem.Colors.warning)
             VStack(alignment: .leading, spacing: 3) {
-                Text("未检测到 Homebrew")
+                Text(L10n.tr("recommended.no_brew.title"))
                     .font(DesignSystem.Typography.bodyBold)
                     .foregroundStyle(DesignSystem.Colors.textPrimary)
-                Text("推荐列表通过 Homebrew 安装，请先前往 brew.sh 安装 Homebrew 后再使用一键安装。")
+                Text(L10n.tr("recommended.no_brew.subtitle"))
                     .font(DesignSystem.Typography.meta)
                     .foregroundStyle(DesignSystem.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
-            Button("打开官网") {
+            Button(L10n.tr("common.open_homepage")) {
                 NSWorkspace.shared.open(URL(string: "https://brew.sh")!)
             }
             .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
@@ -147,7 +148,7 @@ public struct RecommendedSoftwareView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     DSFilterChip(
-                        title: "全部",
+                        title: L10n.tr("common.all"),
                         count: RecommendedCatalog.all.count,
                         systemImage: "square.stack.3d.up.fill",
                         isOn: selectedCategory == nil
@@ -157,7 +158,7 @@ public struct RecommendedSoftwareView: View {
                     ForEach(RecommendedCategory.allCases) { category in
                         let count = RecommendedCatalog.all.filter { $0.category == category }.count
                         DSFilterChip(
-                            title: category.rawValue,
+                            title: category.displayName,
                             count: count,
                             systemImage: category.systemImage,
                             isOn: selectedCategory == category
@@ -171,7 +172,7 @@ public struct RecommendedSoftwareView: View {
             }
             .frame(minWidth: 0, maxWidth: .infinity)
 
-            Text("已装 \(installedRecommendedCount)/\(RecommendedCatalog.all.count)")
+            Text(L10n.format("recommended.installed_ratio", installedRecommendedCount, RecommendedCatalog.all.count))
                 .font(DesignSystem.Typography.meta)
                 .monospacedDigit()
                 .foregroundStyle(DesignSystem.Colors.textTertiary)
@@ -222,7 +223,7 @@ private struct RecommendedRow: View {
                         .lineLimit(1)
                 }
 
-                Text(item.summary)
+                Text(item.localizedSummary)
                     .font(DesignSystem.Typography.meta)
                     .foregroundStyle(DesignSystem.Colors.textSecondary)
                     .lineLimit(2)
@@ -253,11 +254,11 @@ private struct RecommendedRow: View {
                 Button {
                     NSWorkspace.shared.open(url)
                 } label: {
-                    Label("打开官网", systemImage: "safari")
+                    Label(L10n.tr("common.open_homepage"), systemImage: "safari")
                 }
             }
             Button(action: onCopyCommand) {
-                Label(copied ? "已复制命令" : "复制安装命令", systemImage: copied ? "checkmark" : "doc.on.doc")
+                Label(copied ? L10n.tr("common.copied_command") : L10n.tr("common.copy_command"), systemImage: copied ? "checkmark" : "doc.on.doc")
             }
         }
     }
@@ -290,14 +291,14 @@ private struct RecommendedRow: View {
         case .installing:
             HStack(spacing: 6) {
                 ProgressView().controlSize(.mini)
-                Text("安装中…")
+                Text(L10n.tr("common.installing"))
                     .font(DesignSystem.Typography.meta)
                     .foregroundStyle(DesignSystem.Colors.textSecondary)
             }
         case .installed:
-            DSBadge(neutral: "已安装", dotColor: DesignSystem.Colors.success)
+            DSBadge(neutral: L10n.tr("common.installed"), dotColor: DesignSystem.Colors.success)
         case .failed:
-            Button("重试", action: onInstall)
+            Button(L10n.tr("common.retry"), action: onInstall)
                 .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
                 .disabled(!hasBrew || isBusyElsewhere)
         case .idle:
@@ -305,25 +306,25 @@ private struct RecommendedRow: View {
             case .managed(let inv):
                 let isBrew = inv.sourceId == "brew" || inv.sourceId == "brew-formula" || inv.sourceId == "brew-cask"
                 DSBadge(
-                    neutral: isBrew ? "已安装" : "已装 · \(inv.sourceDisplayName)",
+                    neutral: isBrew ? L10n.tr("common.installed") : L10n.format("recommended.installed_via", inv.localizedSourceDisplayName),
                     dotColor: DesignSystem.Colors.success
                 )
-                .help("\(inv.name) \(inv.version)（\(inv.sourceDisplayName)）")
+                .help("\(inv.name) \(inv.version) (\(inv.localizedSourceDisplayName))")
             case .manual(let inv):
                 HStack(spacing: 6) {
                     if inv.kind == .cli {
-                        DSBadge("本地安装", color: EcosystemTheme.color(for: "local-cli"))
+                        DSBadge(L10n.tr("status.local_install"), color: EcosystemTheme.color(for: "local-cli"))
                             .help("\(inv.path ?? inv.name) · \(inv.version)")
-                        Button("查看") { onTakeOver(inv) }
+                        Button(L10n.tr("common.view")) { onTakeOver(inv) }
                             .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
                     } else {
-                        DSBadge("手动安装", color: DesignSystem.Colors.warning)
-                        Button("去接管") { onTakeOver(inv) }
+                        DSBadge(L10n.tr("status.manual_install"), color: DesignSystem.Colors.warning)
+                        Button(L10n.tr("recommended.take_over")) { onTakeOver(inv) }
                             .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
                     }
                 }
             case .notInstalled:
-                Button("安装", action: onInstall)
+                Button(L10n.tr("common.install"), action: onInstall)
                     .buttonStyle(DSCapsuleButtonStyle(kind: .prominent))
                     .disabled(!hasBrew || isBusyElsewhere)
                     .help(item.installCommand)

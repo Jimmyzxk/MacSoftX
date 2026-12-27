@@ -21,7 +21,11 @@ let package = Package(
         .executableTarget(
             name: "upmac",
             dependencies: [],
-            path: "Sources/upmac"
+            path: "Sources/upmac",
+            resources: [
+                .copy("Resources/zh-Hans.lproj"),
+                .copy("Resources/en.lproj")
+            ]
         ),
         .testTarget(
             name: "upmacTests",

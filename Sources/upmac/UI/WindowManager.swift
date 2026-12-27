@@ -26,7 +26,7 @@ public enum WindowManager {
     /// 统一打开或聚焦设置窗口
     public static func openOrFocusSettingsWindow(openWindow: OpenWindowAction) {
         NSApp.activate(ignoringOtherApps: true)
-        if let existing = NSApp.windows.first(where: { $0.title == "设置" }) {
+        if let existing = NSApp.windows.first(where: { $0.title == "设置" || $0.title == "Settings" }) {
             existing.deminiaturize(nil)
             existing.makeKeyAndOrderFront(nil)
         } else {
@@ -50,7 +50,7 @@ public enum WindowManager {
     /// 打开或聚焦独立详情窗（主窗口已改为内联 Inspector，此入口仅作兼容保留）
     public static func openOrFocusDetailWindow(openWindow: OpenWindowAction) {
         NSApp.activate(ignoringOtherApps: true)
-        if let existing = NSApp.windows.first(where: { $0.title == "详情" }) {
+        if let existing = NSApp.windows.first(where: { $0.title == "详情" || $0.title == "Details" }) {
             existing.deminiaturize(nil)
             centerDetailWindowRelativeToMainWindow(detailWindow: existing)
             existing.makeKeyAndOrderFront(nil)

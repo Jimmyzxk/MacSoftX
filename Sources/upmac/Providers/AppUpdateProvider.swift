@@ -61,8 +61,8 @@ public final class AppUpdateProvider: UpdateProvider, @unchecked Sendable {
                 case .parseFailed: parse += 1
                 }
             }
-            if fetch > 0 { report.errors.append("\(source) 抓取失败 \(fetch) 项") }
-            if parse > 0 { report.errors.append("\(source) 解析失败 \(parse) 项") }
+            if fetch > 0 { report.errors.append(L10n.format("apps.fetch_failed", source, fetch)) }
+            if parse > 0 { report.errors.append(L10n.format("apps.parse_failed", source, parse)) }
             report.items.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
             return report
         }
@@ -146,13 +146,13 @@ public final class AppUpdateProvider: UpdateProvider, @unchecked Sendable {
         if let info = item.infoURL, let url = URL(string: info), url.scheme?.lowercased() == "https" {
             let opened = await MainActor.run { NSWorkspace.shared.open(url) }
             if opened {
-                return UpdateResult(ok: true, newVersion: item.latestVersion, message: "已打开下载页", autoUpdated: false)
+                return UpdateResult(ok: true, newVersion: item.latestVersion, message: L10n.tr("apps.download_opened"), autoUpdated: false)
             } else {
-                return UpdateResult(ok: false, newVersion: nil, message: "无法打开下载页")
+                return UpdateResult(ok: false, newVersion: nil, message: L10n.tr("apps.download_failed"))
             }
         }
         guard let path = item.externalId, fileManager.fileExists(atPath: path) else {
-            return UpdateResult(ok: false, newVersion: nil, message: "未找到应用路径")
+            return UpdateResult(ok: false, newVersion: nil, message: L10n.tr("apps.path_missing"))
         }
         let appURL = URL(fileURLWithPath: path)
         let opened = await MainActor.run {
@@ -162,14 +162,14 @@ public final class AppUpdateProvider: UpdateProvider, @unchecked Sendable {
             return UpdateResult(
                 ok: true,
                 newVersion: item.latestVersion,
-                message: "应用已打开，请在应用内完成更新",
+                message: L10n.tr("apps.opened_for_update"),
                 autoUpdated: false
             )
         } else {
             return UpdateResult(
                 ok: false,
                 newVersion: nil,
-                message: "无法唤起应用自更新"
+                message: L10n.tr("apps.launch_failed")
             )
         }
     }

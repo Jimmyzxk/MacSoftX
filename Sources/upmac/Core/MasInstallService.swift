@@ -27,7 +27,7 @@ public final class MasInstallService: ObservableObject {
         defer { isInstalling = false }
 
         guard let brewPath = ToolPaths.brew() else {
-            errorMessage = "未检测到 Homebrew 工具路径，无法自动安装 mas。请先安装 Homebrew。"
+            errorMessage = L10n.tr("mas.install.no_brew")
             return
         }
 
@@ -36,16 +36,16 @@ public final class MasInstallService: ObservableObject {
             executionOutput = result.stdout.isEmpty ? result.stderr : result.stdout
 
             if result.exitCode == 0 {
-                successMessage = "mas 命令行工具安装成功！已自动开启 Mac App Store 应用更新支持。"
+                successMessage = L10n.tr("mas.install.success")
                 // 自动刷新应用状态
                 await appState.reloadAll()
             } else {
                 let errText = result.stderr.isEmpty ? result.stdout : result.stderr
                 let summary = BrewProvider.extractTail(errText, maxLines: 5) ?? "Exit code \(result.exitCode)"
-                errorMessage = "安装 mas 失败 [退出码 \(result.exitCode)]：\(summary)"
+                errorMessage = L10n.format("mas.install.failed", result.exitCode, summary)
             }
         } catch {
-            errorMessage = "执行安装遇到异常：\(error.localizedDescription)"
+            errorMessage = L10n.format("mas.install.exception", error.localizedDescription)
         }
     }
 }
