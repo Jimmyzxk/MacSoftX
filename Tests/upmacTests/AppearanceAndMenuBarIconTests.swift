@@ -109,6 +109,63 @@ final class AppearanceAndMenuBarIconTests: XCTestCase {
         XCTAssertEqual(anchored.maxX, visible.maxX)
     }
 
+    func testMenuBarPanelPreferredFittingHeight() {
+        // macOS 27 下 MenuBarExtraHostingView.fittingSize 恒为 0，应优先采信 ConfiguringView.bounds.height
+        XCTAssertEqual(
+            MenuBarPanelConfigurator.preferredFittingHeight(contentFittingHeight: 0, viewBoundsHeight: 288),
+            288
+        )
+        XCTAssertEqual(
+            MenuBarPanelConfigurator.preferredFittingHeight(contentFittingHeight: 462, viewBoundsHeight: 288),
+            288
+        )
+        // bounds 尚未布局完成（<= 20）时回退到 contentView.fittingSize
+        XCTAssertEqual(
+            MenuBarPanelConfigurator.preferredFittingHeight(contentFittingHeight: 343, viewBoundsHeight: 0),
+            343
+        )
+        XCTAssertEqual(
+            MenuBarPanelConfigurator.preferredFittingHeight(contentFittingHeight: 0, viewBoundsHeight: 0),
+            0
+        )
+    }
+
+    @MainActor
+    func testMenuBarBubbleShrinksFromTallErrorStateToEmptyErrorState() {
+        let tmpState = FileManager.default.temporaryDirectory
+            .appendingPathComponent("upmac-bubble-shrink-\(UUID().uuidString).json").path
+        defer { try? FileManager.default.removeItem(atPath: tmpState) }
+        let state = AppState(providers: [], statePath: tmpState)
+        state.items = (0..<6).map { i in
+            UpdateItem(providerId: "brew", name: "app-\(i)", currentVersion: "1.0.0", latestVersion: "2.0.0", kind: .cask)
+        }
+        state.lastErrors = ["npm": "timeout"]
+        state.lastScanDate = Date()
+
+        let hosting = NSHostingView(rootView: MenuBarBubbleView(appState: state).preferredColorScheme(.dark))
+        hosting.frame = NSRect(origin: .zero, size: NSSize(width: MenuBarBubbleView.panelWidth, height: 600))
+        hosting.layoutSubtreeIfNeeded()
+        let tallHeight = hosting.fittingSize.height
+        XCTAssertGreaterThan(tallHeight, 420)
+
+        state.items = []
+        hosting.layoutSubtreeIfNeeded()
+        let shortHeight = hosting.fittingSize.height
+        XCTAssertLessThan(shortHeight, 330)
+        XCTAssertGreaterThan(shortHeight, 240)
+
+        let target = MenuBarPanelConfigurator.targetSize(
+            fittingHeight: MenuBarPanelConfigurator.preferredFittingHeight(
+                contentFittingHeight: 0,
+                viewBoundsHeight: shortHeight
+            ),
+            maxAvailableHeight: 1289,
+            width: MenuBarBubbleView.panelWidth
+        )
+        XCTAssertEqual(target.width, MenuBarBubbleView.panelWidth)
+        XCTAssertEqual(target.height, ceil(shortHeight))
+    }
+
     @MainActor
     func testMenuBarBubbleDoesNotOverflowWidthWithLongVersions() {
         let tmpState = FileManager.default.temporaryDirectory

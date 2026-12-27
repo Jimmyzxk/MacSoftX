@@ -150,7 +150,6 @@ public struct MenuBarBubbleView: View {
             }
             .ignoresSafeArea()
         }
-        .clipped()
         .background(
             MenuBarPanelConfigurator(
                 appearance: appearanceManager.appearance,
@@ -158,6 +157,7 @@ public struct MenuBarBubbleView: View {
                 contentKey: panelContentKey
             )
         )
+        .clipped()
         .onChange(of: appState.lastErrors.count) { _, _ in
             // 新一轮出现错误时重新亮出横幅
             errorBannerHidden = false
@@ -662,6 +662,14 @@ struct MenuBarPanelConfigurator: NSViewRepresentable {
         return NSSize(width: width, height: height)
     }
 
+    /// macOS 27 上 MenuBarExtraHostingView.fittingSize 恒返回 (0, 0)，
+    /// 优先使用 SwiftUI 实际布局给内容视图（ConfiguringView）的 bounds.height；
+    /// 仅当 bounds.height 尚未就绪时才回退到 contentView.fittingSize。
+    static func preferredFittingHeight(contentFittingHeight: CGFloat, viewBoundsHeight: CGFloat) -> CGFloat {
+        if viewBoundsHeight > 20 { return viewBoundsHeight }
+        return contentFittingHeight
+    }
+
     static func anchoredFrame(oldFrame: NSRect, targetSize: NSSize, visibleFrame: NSRect?) -> NSRect {
         var origin = NSPoint(
             x: oldFrame.origin.x,
@@ -706,6 +714,7 @@ struct MenuBarPanelConfigurator: NSViewRepresentable {
         var panelWidth: CGFloat
         var contentKey: String
         private var isSyncing = false
+        private var syncScheduled = false
 
         init(appearance: AppAppearance, width: CGFloat, contentKey: String) {
             self.appearanceSetting = appearance
@@ -737,14 +746,23 @@ struct MenuBarPanelConfigurator: NSViewRepresentable {
             scheduleSync()
         }
 
+        override func setFrameSize(_ newSize: NSSize) {
+            super.setFrameSize(newSize)
+            scheduleSync()
+        }
+
         override func layout() {
             super.layout()
             scheduleSync()
         }
 
         func scheduleSync() {
+            guard !syncScheduled else { return }
+            syncScheduled = true
             DispatchQueue.main.async { [weak self] in
-                self?.syncWindow()
+                guard let self else { return }
+                self.syncScheduled = false
+                self.syncWindow()
             }
         }
 
@@ -780,24 +798,35 @@ struct MenuBarPanelConfigurator: NSViewRepresentable {
                 window.isMovable = false
             }
 
-            // 3. 先完成子树布局，再将窗口尺寸同步为固定宽度下的 intrinsic fittingSize，并保持顶边锚定在菜单栏下缘
+            // 3. 先完成子树布局，优先读取 ConfiguringView 实际高度（兼容 macOS 27 下
+            //    MenuBarExtraHostingView.fittingSize 恒为 0 且窗口不随 contentMinSize 下降收缩的缺陷），
+            //    保持顶边锚定在菜单栏下缘，消除上下透明空白带。
             contentView.layoutSubtreeIfNeeded()
             let screenVisible = (window.screen ?? NSScreen.main)?.visibleFrame
             let maxHeight = screenVisible.map { $0.height - 24 } ?? 720
-            let fitting = contentView.fittingSize
-            guard fitting.height > 20 else { return }
+            let measuredHeight = MenuBarPanelConfigurator.preferredFittingHeight(
+                contentFittingHeight: contentView.fittingSize.height,
+                viewBoundsHeight: self.bounds.height
+            )
+            guard measuredHeight > 20 else { return }
 
             let target = MenuBarPanelConfigurator.targetSize(
-                fittingHeight: fitting.height,
+                fittingHeight: measuredHeight,
                 maxAvailableHeight: maxHeight,
                 width: panelWidth
             )
-            window.contentMinSize = NSSize(width: panelWidth, height: 120)
-            window.contentMaxSize = NSSize(width: panelWidth, height: max(160, maxHeight))
-
             let currentSize = window.contentRect(forFrameRect: window.frame).size
             guard abs(currentSize.width - target.width) > 0.5 || abs(currentSize.height - target.height) > 0.5 else {
                 return
+            }
+
+            let targetMin = NSSize(width: panelWidth, height: min(120, target.height))
+            let targetMax = NSSize(width: panelWidth, height: max(160, maxHeight))
+            if window.contentMinSize != targetMin {
+                window.contentMinSize = targetMin
+            }
+            if window.contentMaxSize != targetMax {
+                window.contentMaxSize = targetMax
             }
 
             let targetFrameSize = window.frameRect(forContentRect: NSRect(origin: .zero, size: target)).size
