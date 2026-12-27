@@ -19,7 +19,7 @@
 swift build                              # 调试构建
 swift build -Xswiftc -warnings-as-errors # 零警告校验（CI 用）
 swift build -c release                   # 发布构建
-swift test                               # 132 个单元测试
+swift test                               # 189 个单元测试
 ```
 
 打包成可分发的 `.app`：
@@ -59,8 +59,8 @@ public protocol UpdateProvider: Sendable {
 
 这些是项目不可妥协的安全约束，改动前请务必理解：
 
-1. **删除一律走 `trashItem`，绝不用 `removeItem` 或 `rm`**
-   用户的文件必须可恢复。`grep -rn "removeItem" Sources/` 应零命中。
+1. **用户文件删除一律走 `trashItem`，绝不用 `removeItem` 或 `rm`**
+   用户的文件必须可恢复（仅 `SelfUpdateService` 清理自身创建的临时下载与解包目录可使用 `removeItem`）。
 
 2. **命令执行一律用参数数组，绝不拼 shell 字符串**
    用 `Process.arguments` 传参，不用 `/bin/sh -c`。包名和应用名来自扫描结果，是不可信输入。
@@ -73,6 +73,9 @@ public protocol UpdateProvider: Sendable {
 
 5. **界面不许说谎**
    未验证的结论不显示（见 [docs/08-design-spec.md](docs/08-design-spec.md) §6.6）。例如：全部来源失败时不能显示"所有软件均为最新版本"；`UpdateResult.autoUpdated == false` 表示交接给应用自更新，不能谎报为已更新。
+
+6. **本地 CLI 探测保持严格只读**
+   新增 `LocalCliScanner` 规格时，默认 `allowVersionProbe = false`。部分 AI CLI（如 `agy`、`muse`）在执行 `--version` 时会触发静默自更新，优先从符号链接路径或纯文本版本文件读取版本号。
 
 ## 代码风格
 
