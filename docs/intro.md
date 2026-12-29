@@ -29,7 +29,7 @@ brew trust jimmyzxk/tap
 brew install --cask macsoftx
 ```
 
-也可以直接下载 [Releases](https://github.com/Jimmyzxk/MacSoftX/releases/latest) 里的 `MacsoftX-1.1.0.dmg`，打开后将 `Macsoft X.app` 拖进「应用程序」。需要 **macOS 15 或更高**。
+也可以直接下载 [Releases](https://github.com/Jimmyzxk/MacSoftX/releases/latest) 里的 `MacsoftX-1.1.1.dmg`（Universal 通用二进制，支持 Apple Silicon 与 Intel），打开后将 `Macsoft X.app` 拖进「应用程序」。需要 **macOS 15 或更高**。
 
 应用采用 ad-hoc 签名，未做 Apple 公证。首次打开需在「系统设置 → 隐私与安全性」点「仍要打开」，或执行：
 

@@ -17,8 +17,17 @@ mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
 
 # 2. 拷贝可执行文件
 if [ ! -f "${SOURCE_BIN}" ]; then
-    echo "错误：未找到构建产物 ${SOURCE_BIN}，请先执行 swift build -c release" >&2
+    echo "错误：未找到构建产物 ${SOURCE_BIN}，请先执行 swift build -c release --arch arm64 --arch x86_64" >&2
     exit 1
+fi
+
+ARCHS="$(lipo -archs "${SOURCE_BIN}" 2>/dev/null || echo "")"
+echo "==> 可执行文件架构：${ARCHS}"
+if [ "${ALLOW_SINGLE_ARCH:-0}" != "1" ]; then
+    if ! echo " ${ARCHS} " | grep -q " arm64 " || ! echo " ${ARCHS} " | grep -q " x86_64 "; then
+        echo "错误：${SOURCE_BIN} 不是 Universal 通用二进制（当前：${ARCHS}）。请先执行 swift build -c release --arch arm64 --arch x86_64（本地单架构调试可设 ALLOW_SINGLE_ARCH=1）。" >&2
+        exit 1
+    fi
 fi
 
 cp "${SOURCE_BIN}" "${MACOS_DIR}/upmac"
@@ -41,7 +50,7 @@ for lproj in zh-Hans.lproj en.lproj; do
 done
 
 # 4. 写入 Info.plist 纯文本（支持 RELEASE_VERSION 环境变量覆盖版本号）
-APP_VERSION="${RELEASE_VERSION:-1.1.0}"
+APP_VERSION="${RELEASE_VERSION:-1.1.1}"
 cat > "${CONTENTS_DIR}/Info.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

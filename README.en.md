@@ -117,7 +117,7 @@ brew uninstall --cask macsoftx
 
 ### Option 2: Download DMG
 
-Download `MacsoftX-1.1.0.dmg` from [Releases](https://github.com/Jimmyzxk/MacSoftX/releases/latest), open it, and drag `Macsoft X.app` into Applications. Requires **macOS 15 or later** (Apple Silicon / Intel).
+Download `MacsoftX-1.1.1.dmg` (Universal binary, `arm64` + `x86_64`) from [Releases](https://github.com/Jimmyzxk/MacSoftX/releases/latest), open it, and drag `Macsoft X.app` into Applications. Requires **macOS 15 or later** (Apple Silicon / Intel).
 
 ### First launch & Gatekeeper
 
@@ -178,8 +178,8 @@ cd MacSoftX
 
 swift build -Xswiftc -warnings-as-errors   # Zero-warning build
 swift test -Xswiftc -warnings-as-errors    # 194 unit tests (incl. localization parity)
-swift build -c release                     # Release build
-./Scripts/make-app.sh                      # Builds build/Macsoft X.app (ad-hoc signed)
+swift build -c release --arch arm64 --arch x86_64  # Universal release build (Apple Silicon + Intel)
+./Scripts/make-app.sh                              # Builds build/Macsoft X.app (ad-hoc signed)
 ./Scripts/make-dmg.sh                      # Builds distributable DMG
 ```
 

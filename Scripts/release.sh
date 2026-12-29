@@ -37,8 +37,8 @@ fi
 
 echo "==> 版本号: ${VERSION}"
 
-echo "==> 构建 release..."
-swift build -c release
+echo "==> 构建 Universal release (arm64 + x86_64)..."
+swift build -c release --arch arm64 --arch x86_64
 
 echo "==> 打包 .app 与 DMG（版本 ${VERSION}）..."
 export RELEASE_VERSION="${VERSION}"

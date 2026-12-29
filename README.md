@@ -117,7 +117,7 @@ brew uninstall --cask macsoftx
 
 ### 方式二：下载 DMG
 
-从 [Releases](https://github.com/Jimmyzxk/MacSoftX/releases/latest) 下载 `MacsoftX-1.1.0.dmg`，打开后将 `Macsoft X.app` 拖入「应用程序」。需要 **macOS 15 或更高**（Apple Silicon / Intel）。
+从 [Releases](https://github.com/Jimmyzxk/MacSoftX/releases/latest) 下载 `MacsoftX-1.1.1.dmg`（Universal 通用二进制，`arm64` + `x86_64`），打开后将 `Macsoft X.app` 拖入「应用程序」。需要 **macOS 15 或更高**（Apple Silicon / Intel）。
 
 ### 首次打开被 Gatekeeper 拦截
 
@@ -208,8 +208,8 @@ cd MacSoftX
 
 swift build -Xswiftc -warnings-as-errors   # 零警告构建
 swift test -Xswiftc -warnings-as-errors    # 194 项单元测试（含多语言对齐校验）
-swift build -c release                     # 发布构建
-./Scripts/make-app.sh                      # 生成 build/Macsoft X.app（ad-hoc 签名）
+swift build -c release --arch arm64 --arch x86_64  # Universal 通用构建（Apple Silicon + Intel）
+./Scripts/make-app.sh                              # 生成 build/Macsoft X.app（ad-hoc 签名）
 ./Scripts/make-dmg.sh                      # 生成可分发 DMG
 ```
 
