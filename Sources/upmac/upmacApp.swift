@@ -48,6 +48,7 @@ public final class AppState: NSObject, ObservableObject, UNUserNotificationCente
     private let lastNotifiedKey = "upmac.lastNotifiedIds"
     private var lastNotifiedAt: Date?
     public let providers: [any UpdateProvider]
+    private let selfUpdateHandler: ((UpdateItem) async -> UpdateResult)?
 
     private var isRunningTests: Bool { NSClassFromString("XCTestCase") != nil }
 
@@ -58,9 +59,10 @@ public final class AppState: NSObject, ObservableObject, UNUserNotificationCente
         NpmProvider(),
         GemProvider(),
         UvProvider()
-    ], statePath: String = AppScanService.defaultStatePath) {
+    ], statePath: String = AppScanService.defaultStatePath, selfUpdateHandler: ((UpdateItem) async -> UpdateResult)? = nil) {
         self.statePath = statePath
         self.providers = providers
+        self.selfUpdateHandler = selfUpdateHandler
         super.init()
         loadIgnoreRules()
         loadSettings()
@@ -259,6 +261,27 @@ public final class AppState: NSObject, ObservableObject, UNUserNotificationCente
             updateStartedAt[item.id] = nil
             if let current = items.first(where: { $0.id == item.id }) { resetStaleStatus(current) }
         }
+        // Macsoft X 自身升级不能通过 ShellRunner 执行 brew upgrade --cask：Homebrew uninstall quit 会触发 QuitDelegate 杀掉子进程
+        if SelfUpdateService.isSelfUpdateItem(item) {
+            updateStatuses[item.id] = .updating
+            updateStartedAt[item.id] = Date()
+            let result: UpdateResult
+            if let selfUpdateHandler {
+                result = await selfUpdateHandler(item)
+            } else {
+                result = await SelfUpdateService.shared.updateSelfFromList(item, appState: self)
+            }
+            if result.ok {
+                if result.autoUpdated == false {
+                    updateStatuses[item.id] = .handoff(message: result.message ?? L10n.tr("self_update.relaunching"))
+                } else {
+                    updateStatuses[item.id] = .success(newVersion: result.newVersion ?? item.latestVersion)
+                }
+            } else {
+                updateStatuses[item.id] = .failure(message: result.message ?? L10n.tr("app.update.failed"))
+            }
+            return result
+        }
         guard let provider = providers.first(where: { $0.id == item.providerId }) else {
             let msg = L10n.tr("app.update.provider_missing")
             updateStatuses[item.id] = .failure(message: msg)
@@ -299,6 +322,7 @@ public final class AppState: NSObject, ObservableObject, UNUserNotificationCente
         var results: [String: UpdateResult] = [:]
         let updatableItems = pendingItems.filter { item in
             guard !item.needsSudo, !item.requiresLogin, !item.isSystemComponent else { return false }
+            guard !SelfUpdateService.isSelfUpdateItem(item) else { return false }
             if case .success = updateStatuses[item.id] { return false }
             if case .handoff = updateStatuses[item.id] { return false }
             // Bug A fix: skip handoff/manual items (apps without caskToken)

@@ -671,3 +671,8 @@
 "self_update.size_limit" = "安装包体积超出安全限制";
 "self_update.download_http" = "下载失败（HTTP %lld）";
 "self_update.untrusted_redirect" = "下载跳转地址不受信任";
+"self_update.relaunching" = "正在退出并更新…";
+"self_update.dmgs_manual" = "未检测到可自动安装的 GitHub Release，请前往「设置 → 关于与更新」手动处理。";
+"scan.row.self_update" = "重启更新";
+"scan.row.self_update.help" = "退出 Macsoft X 并在独立后台进程中完成更新后自动重启（不参与批量更新）";
+"inspector.self_update.note" = "更新自身会退出应用并由独立后台进程完成升级与重启，因此不参与「全部更新」。";

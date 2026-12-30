@@ -199,8 +199,28 @@ public final class SelfUpdateService: ObservableObject {
     private var didAutoCheck = false
     private let maxDownloadBytes: Int64 = 200 * 1024 * 1024
 
+    public static let bundleIdentifier = "io.github.jimmyzxk.macsoftx"
+    public static let caskToken = "macsoftx"
     public static let homebrewTapName = "jimmyzxk/tap"
     public static let homebrewTapTarget = "jimmyzxk/tap/macsoftx"
+
+    /// 判断待更新条目是否为 Macsoft X 自身，避免经由 ShellRunner 直接执行 brew upgrade --cask 导致自杀中断
+    public static func isSelfUpdateItem(_ item: UpdateItem, currentBundleURL: URL = Bundle.main.bundleURL) -> Bool {
+        if item.providerId.lowercased() == "brew" && item.kind == .cask {
+            let name = item.name.lowercased()
+            let token = item.caskToken?.lowercased()
+            return name == caskToken || name == homebrewTapTarget.lowercased() || token == caskToken
+        }
+        if item.providerId.lowercased() == "apps" {
+            if item.bundleId == bundleIdentifier { return true }
+            if item.caskToken?.lowercased() == caskToken { return true }
+            if let ext = item.externalId, !ext.isEmpty,
+               URL(fileURLWithPath: ext).standardizedFileURL.path == currentBundleURL.standardizedFileURL.path {
+                return true
+            }
+        }
+        return false
+    }
 
     /// 常量脚本正文（Homebrew 托管版）：仅刷新自身 tap 并带 HOMEBREW_NO_AUTO_UPDATE 升级，避免全量 brew update 长时间卡住
     private static let brewUpgradeScript = """
@@ -384,10 +404,10 @@ public final class SelfUpdateService: ObservableObject {
     }
 
     /// 一键更新并重启：Homebrew 托管态统一走 brew upgrade --cask，独立 DMG 态走 GitHub Releases 校验替换
-    public func downloadAndInstall(_ release: ReleaseInfo, appState: AppState) async {
+    public func downloadAndInstall(_ release: ReleaseInfo, appState: AppState, ignoringItemId: String? = nil) async {
         guard !isBusy else { return }
 
-        if appState.isUpdatingAll || appState.updateStatuses.values.contains(.updating) {
+        if Self.hasOtherActiveUpdate(in: appState, ignoringItemId: ignoringItemId) {
             state = .error(message: L10n.tr("self_update.other_updating"), release: release)
             return
         }
@@ -404,24 +424,8 @@ public final class SelfUpdateService: ObservableObject {
         if case .homebrewCask(_, let tapTarget) = Self.detectInstallChannel(bundleURL: targetURL),
            let brewPath = BrewPaths.brewPath() {
             state = .installing(release)
-            let logPath = (NSHomeDirectory() as NSString).appendingPathComponent("Library/Logs/MacsoftX-update.log")
-            let helper = Process()
-            helper.executableURL = URL(fileURLWithPath: "/bin/sh")
-            helper.arguments = [
-                "-c",
-                Self.brewUpgradeScript,
-                "--",
-                String(ProcessInfo.processInfo.processIdentifier),
-                brewPath,
-                tapTarget,
-                targetURL.path,
-                logPath,
-                Self.homebrewTapName
-            ]
-            helper.standardOutput = FileHandle.nullDevice
-            helper.standardError = FileHandle.nullDevice
             do {
-                try helper.run()
+                try launchDetachedBrewUpgrade(brewPath: brewPath, targetURL: targetURL, tapTarget: tapTarget)
             } catch {
                 state = .error(message: L10n.format("self_update.brew_launch_failed", error.localizedDescription), release: release)
                 return
@@ -559,6 +563,75 @@ public final class SelfUpdateService: ObservableObject {
             await cleanup()
             state = .error(message: L10n.format("self_update.failed", error.localizedDescription), release: release)
         }
+    }
+
+    private static func hasOtherActiveUpdate(in appState: AppState, ignoringItemId: String?) -> Bool {
+        if appState.isUpdatingAll { return true }
+        return appState.updateStatuses.contains { $0.key != ignoringItemId && $0.value == .updating }
+    }
+
+    private func launchDetachedBrewUpgrade(brewPath: String, targetURL: URL, tapTarget: String) throws {
+        let logPath = (NSHomeDirectory() as NSString).appendingPathComponent("Library/Logs/MacsoftX-update.log")
+        let helper = Process()
+        helper.executableURL = URL(fileURLWithPath: "/bin/sh")
+        helper.arguments = [
+            "-c",
+            Self.brewUpgradeScript,
+            "--",
+            String(ProcessInfo.processInfo.processIdentifier),
+            brewPath,
+            tapTarget,
+            targetURL.path,
+            logPath,
+            Self.homebrewTapName
+        ]
+        helper.standardOutput = FileHandle.nullDevice
+        helper.standardError = FileHandle.nullDevice
+        try helper.run()
+    }
+
+    /// 从待更新列表 / 菜单栏气泡 / 检查器触发自身更新：与「设置 → 关于与更新」共用独立后台升级脚本
+    public func updateSelfFromList(_ item: UpdateItem, appState: AppState) async -> UpdateResult {
+        guard !isBusy else {
+            return UpdateResult(ok: false, message: L10n.tr("app.update.busy"))
+        }
+        if Self.hasOtherActiveUpdate(in: appState, ignoringItemId: item.id) {
+            return UpdateResult(ok: false, message: L10n.tr("self_update.other_updating"))
+        }
+        let eligibility = Self.installEligibility()
+        guard case .eligible(let targetURL) = eligibility else {
+            if case .unsupported(let reason) = eligibility {
+                return UpdateResult(ok: false, message: reason)
+            }
+            return UpdateResult(ok: false, message: L10n.tr("self_update.debug_binary"))
+        }
+
+        if case .homebrewCask(_, let tapTarget) = Self.detectInstallChannel(bundleURL: targetURL),
+           let brewPath = BrewPaths.brewPath() {
+            do {
+                try launchDetachedBrewUpgrade(brewPath: brewPath, targetURL: targetURL, tapTarget: tapTarget)
+            } catch {
+                return UpdateResult(ok: false, message: L10n.format("self_update.brew_launch_failed", error.localizedDescription))
+            }
+            await terminateForSelfUpdate(appState: appState)
+            return UpdateResult(ok: true, message: L10n.tr("self_update.relaunching"), autoUpdated: false)
+        }
+
+        // 独立 DMG 安装：复用 GitHub Releases SHA-256 校验与原子替换流程
+        if availableRelease == nil {
+            await checkForUpdates(silent: false)
+        }
+        guard let release = availableRelease else {
+            if case .error(let msg, _) = state {
+                return UpdateResult(ok: false, message: msg)
+            }
+            return UpdateResult(ok: false, message: L10n.tr("self_update.dmgs_manual"))
+        }
+        await downloadAndInstall(release, appState: appState, ignoringItemId: item.id)
+        if case .error(let msg, _) = state {
+            return UpdateResult(ok: false, message: msg)
+        }
+        return UpdateResult(ok: true, message: L10n.tr("self_update.relaunching"), autoUpdated: false)
     }
 
     private func terminateForSelfUpdate(appState: AppState) async {

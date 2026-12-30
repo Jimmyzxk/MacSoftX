@@ -19,7 +19,7 @@
 swift build                              # 调试构建
 swift build -Xswiftc -warnings-as-errors # 零警告校验（CI 用）
 swift build -c release --arch arm64 --arch x86_64  # Universal 发布构建（arm64 + x86_64）
-swift test                               # 194 个单元测试（含多语言键与占位符校验）
+swift test                               # 197 个单元测试（含多语言键与占位符校验）
 ```
 
 打包成可分发的 `.app`：

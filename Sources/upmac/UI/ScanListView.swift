@@ -73,6 +73,7 @@ public struct ScanListView: View {
     /// 能否走「全部更新」直接完成（与 AppState.updateAll 的筛选口径保持一致）
     static func canDirectUpdate(_ item: UpdateItem) -> Bool {
         guard !item.needsSudo, !item.requiresLogin, !item.isSystemComponent else { return false }
+        guard !SelfUpdateService.isSelfUpdateItem(item) else { return false }
         if item.providerId == "apps" && (item.caskToken == nil || item.caskToken?.isEmpty == true) { return false }
         return true
     }

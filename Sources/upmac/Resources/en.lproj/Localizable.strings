@@ -671,3 +671,8 @@
 "self_update.size_limit" = "Installer exceeds safety size limit";
 "self_update.download_http" = "Download failed (HTTP %lld)";
 "self_update.untrusted_redirect" = "Untrusted download redirect URL";
+"self_update.relaunching" = "Quitting to update…";
+"self_update.dmgs_manual" = "No installable GitHub Release found. Check Settings → About & Updates.";
+"scan.row.self_update" = "Update & Relaunch";
+"scan.row.self_update.help" = "Quits Macsoft X, updates in a detached helper, and relaunches (excluded from Update All)";
+"inspector.self_update.note" = "Updating Macsoft X quits the app and runs in a detached helper before relaunching, so it is excluded from Update All.";

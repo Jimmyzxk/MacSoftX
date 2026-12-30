@@ -170,4 +170,114 @@ final class SelfUpdateTests: XCTestCase {
             .directDMG
         )
     }
+
+    @MainActor
+    func testIsSelfUpdateItemDetection() {
+        let appURL = URL(fileURLWithPath: "/Applications/Macsoft X.app")
+
+        XCTAssertTrue(SelfUpdateService.isSelfUpdateItem(
+            UpdateItem(providerId: "brew", name: "macsoftx", currentVersion: "1.1.0", latestVersion: "1.1.1", kind: .cask),
+            currentBundleURL: appURL
+        ))
+        XCTAssertTrue(SelfUpdateService.isSelfUpdateItem(
+            UpdateItem(providerId: "brew", name: "jimmyzxk/tap/macsoftx", currentVersion: "1.1.0", latestVersion: "1.1.1", kind: .cask),
+            currentBundleURL: appURL
+        ))
+        XCTAssertFalse(SelfUpdateService.isSelfUpdateItem(
+            UpdateItem(providerId: "brew", name: "macsoftx", currentVersion: "1.1.0", latestVersion: "1.1.1", kind: .formula),
+            currentBundleURL: appURL
+        ))
+        XCTAssertFalse(SelfUpdateService.isSelfUpdateItem(
+            UpdateItem(providerId: "brew", name: "google-chrome", currentVersion: "1.0", latestVersion: "1.1", kind: .cask),
+            currentBundleURL: appURL
+        ))
+        XCTAssertTrue(SelfUpdateService.isSelfUpdateItem(
+            UpdateItem(providerId: "apps", name: "Macsoft X", currentVersion: "1.1.0", latestVersion: "1.1.1", kind: .app, externalId: "/tmp/other.app", bundleId: SelfUpdateService.bundleIdentifier),
+            currentBundleURL: appURL
+        ))
+        XCTAssertTrue(SelfUpdateService.isSelfUpdateItem(
+            UpdateItem(providerId: "apps", name: "Macsoft X", currentVersion: "1.1.0", latestVersion: "1.1.1", kind: .app, externalId: "/Applications/Macsoft X.app"),
+            currentBundleURL: appURL
+        ))
+        XCTAssertFalse(SelfUpdateService.isSelfUpdateItem(
+            UpdateItem(providerId: "apps", name: "Obsidian", currentVersion: "1.14.8", latestVersion: "1.15.1", kind: .app, externalId: "/Applications/Obsidian.app", caskToken: "obsidian", bundleId: "md.obsidian"),
+            currentBundleURL: appURL
+        ))
+    }
+
+    @MainActor
+    func testSelfUpdateItemRoutesToSelfUpdateHandlerNotBrewProvider() async {
+        let selfItem = UpdateItem(providerId: "brew", name: "macsoftx", currentVersion: "1.1.0", latestVersion: "1.1.2", kind: .cask)
+        let mockBrew = RecordingBrewProvider(items: [selfItem])
+        var selfUpdateCalls: [String] = []
+        let tempState = FileManager.default.temporaryDirectory
+            .appendingPathComponent("macsoftx-selfupdate-test-\(UUID().uuidString).json").path
+        defer { try? FileManager.default.removeItem(atPath: tempState) }
+
+        let state = AppState(
+            providers: [mockBrew],
+            statePath: tempState,
+            selfUpdateHandler: { item in
+                selfUpdateCalls.append(item.name)
+                return UpdateResult(ok: true, message: "正在退出并更新…", autoUpdated: false)
+            }
+        )
+        state.items = [selfItem]
+
+        let result = await state.update(selfItem)
+        XCTAssertTrue(result.ok)
+        XCTAssertEqual(result.autoUpdated, false)
+        XCTAssertEqual(selfUpdateCalls, ["macsoftx"])
+        let recorded = await mockBrew.updatedItems()
+        XCTAssertTrue(recorded.isEmpty, "Self-update must never run through BrewProvider/ShellRunner")
+        XCTAssertEqual(state.updateStatuses[selfItem.id], .handoff(message: "正在退出并更新…"))
+    }
+
+    @MainActor
+    func testUpdateAllAndCanDirectUpdateExcludeSelfUpdateItem() async {
+        let selfItem = UpdateItem(providerId: "brew", name: "macsoftx", currentVersion: "1.1.0", latestVersion: "1.1.2", kind: .cask)
+        let otherItem = UpdateItem(providerId: "brew", name: "ripgrep", currentVersion: "14.1.0", latestVersion: "14.1.1", kind: .formula)
+        let mockBrew = RecordingBrewProvider(items: [selfItem, otherItem])
+        var selfUpdateCalls: [String] = []
+        let tempState = FileManager.default.temporaryDirectory
+            .appendingPathComponent("macsoftx-selfupdate-batch-\(UUID().uuidString).json").path
+        defer { try? FileManager.default.removeItem(atPath: tempState) }
+
+        XCTAssertFalse(ScanListView.canDirectUpdate(selfItem))
+        XCTAssertTrue(ScanListView.canDirectUpdate(otherItem))
+
+        let state = AppState(
+            providers: [mockBrew],
+            statePath: tempState,
+            selfUpdateHandler: { item in
+                selfUpdateCalls.append(item.name)
+                return UpdateResult(ok: true, message: "正在退出并更新…", autoUpdated: false)
+            }
+        )
+        state.items = [selfItem, otherItem]
+
+        _ = await state.updateAll()
+        let recorded = await mockBrew.updatedItems()
+        XCTAssertEqual(recorded.map(\.name), ["ripgrep"])
+        XCTAssertTrue(selfUpdateCalls.isEmpty, "Batch update must skip Macsoft X self-update")
+    }
+}
+
+private actor RecordingBrewProvider: UpdateProvider {
+    nonisolated let id: String = "brew"
+    nonisolated let displayName: String = "Homebrew"
+    private let items: [UpdateItem]
+    private var updated: [UpdateItem] = []
+
+    init(items: [UpdateItem]) {
+        self.items = items
+    }
+
+    func isAvailable() async -> Bool { true }
+    func fetchOutdated() async throws -> [UpdateItem] { items }
+    func update(_ item: UpdateItem) async throws -> UpdateResult {
+        updated.append(item)
+        return UpdateResult(ok: true, newVersion: item.latestVersion, message: "Updated \(item.name)")
+    }
+    func updatedItems() -> [UpdateItem] { updated }
 }

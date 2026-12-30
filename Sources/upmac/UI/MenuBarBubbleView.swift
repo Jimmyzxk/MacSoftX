@@ -551,7 +551,13 @@ private struct MiniRowItem: View {
         } else {
             switch status {
             case .idle:
-                if item.takesOverWithBrew {
+                if SelfUpdateService.isSelfUpdateItem(item) {
+                    Button(L10n.tr("common.update")) {
+                        Task { await appState.update(item) }
+                    }
+                    .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
+                    .help(L10n.tr("scan.row.self_update.help"))
+                } else if item.takesOverWithBrew {
                     Button(L10n.tr("common.update")) {
                         Task { await appState.update(item) }
                     }

@@ -262,6 +262,13 @@ public struct ScanRowView: View {
             Text(L10n.tr("scan.row.login_note"))
                 .font(DesignSystem.Typography.meta)
                 .foregroundStyle(DesignSystem.Colors.textTertiary)
+        } else if SelfUpdateService.isSelfUpdateItem(item) {
+            Button(L10n.tr("scan.row.self_update")) {
+                Task { await appState.update(item) }
+            }
+            .buttonStyle(DSCapsuleButtonStyle(kind: .secondary))
+            .disabled(isBusyElsewhere)
+            .help(L10n.tr("scan.row.self_update.help"))
         } else if item.takesOverWithBrew {
             Button(L10n.tr("common.update")) {
                 Task { await appState.update(item) }

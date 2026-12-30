@@ -261,7 +261,7 @@ public struct SoftwareInspectorView: View {
                     .disabled(busyElsewhere)
                     .help(primaryActionHelp(item))
 
-                    if item.takesOverWithBrew, let token = item.caskToken {
+                    if item.takesOverWithBrew, !SelfUpdateService.isSelfUpdateItem(item), let token = item.caskToken {
                         Button {
                             Task { await tryAdoptScanItem(item, token: token) }
                         } label: {
@@ -280,7 +280,7 @@ public struct SoftwareInspectorView: View {
                         .help(L10n.tr("inspector.adopt_help"))
                     }
 
-                    if item.takesOverWithBrew, let infoURL = item.infoURL, let url = URL(string: infoURL) {
+                    if item.takesOverWithBrew, !SelfUpdateService.isSelfUpdateItem(item), let infoURL = item.infoURL, let url = URL(string: infoURL) {
                         Button {
                             NSWorkspace.shared.open(url)
                         } label: {
@@ -302,6 +302,11 @@ public struct SoftwareInspectorView: View {
                         Text(L10n.tr("inspector.busy_note"))
                             .font(DesignSystem.Typography.meta)
                             .foregroundStyle(DesignSystem.Colors.textTertiary)
+                    } else if SelfUpdateService.isSelfUpdateItem(item) {
+                        Text(L10n.tr("inspector.self_update.note"))
+                            .font(DesignSystem.Typography.meta)
+                            .foregroundStyle(DesignSystem.Colors.textTertiary)
+                            .multilineTextAlignment(.center)
                     } else if item.takesOverWithBrew {
                         Text(L10n.tr("inspector.force_note"))
                             .font(DesignSystem.Typography.meta)
@@ -384,6 +389,9 @@ public struct SoftwareInspectorView: View {
     }
 
     private func primaryActionTitle(_ item: UpdateItem) -> String {
+        if SelfUpdateService.isSelfUpdateItem(item) {
+            return L10n.tr("scan.row.self_update")
+        }
         if isManualAppItem(item) {
             if let info = item.infoURL, !info.isEmpty { return L10n.tr("inspector.open_download_page") }
             return L10n.tr("inspector.launch_check")
@@ -400,6 +408,7 @@ public struct SoftwareInspectorView: View {
     }
 
     private func primaryActionHelp(_ item: UpdateItem) -> String {
+        if SelfUpdateService.isSelfUpdateItem(item) { return L10n.tr("scan.row.self_update.help") }
         if item.takesOverWithBrew { return L10n.tr("inspector.cta.help.adopt") }
         if isManualAppItem(item) {
             if let info = item.infoURL, !info.isEmpty { return info }
